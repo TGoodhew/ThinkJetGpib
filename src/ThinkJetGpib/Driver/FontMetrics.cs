@@ -8,20 +8,20 @@ namespace ThinkJetGpib.Driver;
 /// pitch and one GTT (glyph translation table, Unicode to Roman-8) they all share. The layouts
 /// are UNIFM_HDR, UNIDRVINFO, PRINTIFI32 and UNI_GLYPHSETDATA from the WDK's prntfont.h.
 ///
-/// Units are the printer's: 1/192 in across, 1/96 in (one dot row) down. Windows sees each font
-/// as 9 pt (a 12-row em) on a 16-row (1/6 in) line, so single-spaced text lands at the printer's
-/// own 6 lines per inch.
+/// Units are the driver's, 1/192 in both ways (a printer dot row is two units). Windows sees each
+/// font as 9 pt (a 12-row em) on a 16-row (1/6 in) line, so single-spaced text lands at the
+/// printer's own 6 lines per inch.
 /// </summary>
 public static class FontMetrics
 {
     public const int GlyphTableId = 100;
 
-    // GDI line metrics in dot rows: 12 above the baseline, 4 below.
-    private const short Ascender = 12;
-    private const short Descender = 4;
-    private const short EmRows = 12;
-    private const short CapHeight = 9;
-    private const short XHeight = 6;
+    // GDI line metrics, in printer rows times units per row: 12 rows above the baseline, 4 below.
+    private const short Ascender = 12 * ThinkJet.UnitsPerRow;
+    private const short Descender = 4 * ThinkJet.UnitsPerRow;
+    private const short EmHeight = 12 * ThinkJet.UnitsPerRow;
+    private const short CapHeight = 9 * ThinkJet.UnitsPerRow;
+    private const short XHeight = 6 * ThinkJet.UnitsPerRow;
 
     private const uint FM_INFO_TECH_BITMAP = 0x2, FM_INFO_1BPP = 0x20, FM_INFO_INTEGER_WIDTH = 0x800,
         FM_INFO_CONSTANT_WIDTH = 0x1000, FM_INFO_NOT_CONTIGUOUS = 0x2000, FM_INFO_RIGHT_HANDED = 0x80000,
@@ -74,8 +74,8 @@ public static class FontMetrics
         w.U32(0);   // flGenFlags: a resident, non-scalable font
         w.U16(0);   // wType
         w.U16(DF_NOITALIC | DF_NO_DOUBLE_UNDERLINE | DF_NO_STRIKETHRU);
-        w.U16(ThinkJet.XUnitsPerInch);
-        w.U16(ThinkJet.RowsPerInch);
+        w.U16(ThinkJet.UnitsPerInch);   // font resolution, across and down
+        w.U16(ThinkJet.UnitsPerInch);
         w.I16(0);   // sYAdjust
         w.I16(0);   // sYMoved
         w.U16(0);   // wPrivateData
@@ -118,8 +118,8 @@ public static class FontMetrics
               FM_INFO_NOT_CONTIGUOUS | FM_INFO_RIGHT_HANDED | FM_INFO_OPTICALLY_FIXED_PITCH);
         w.U16(FM_SEL_REGULAR);
         w.U16(FM_NO_EMBEDDING);
-        w.I16(EmRows);                  // fwdUnitsPerEm
-        w.I16(EmRows);                  // fwdLowestPPEm
+        w.I16(EmHeight);                // fwdUnitsPerEm
+        w.I16(EmHeight);                // fwdLowestPPEm
         w.I16(Ascender); w.I16(Descender);              // Win
         w.I16(Ascender); w.I16(-Descender); w.I16(0);   // Mac ascender, descender, line gap
         w.I16(Ascender); w.I16(-Descender); w.I16(0);   // Typo
@@ -127,14 +127,14 @@ public static class FontMetrics
         w.I16(width);                   // fwdMaxCharInc
         w.I16(CapHeight);
         w.I16(XHeight);
-        w.I16(width); w.I16(8); w.I16(0); w.I16(2);     // subscript size x/y, offset x/y
-        w.I16(width); w.I16(8); w.I16(0); w.I16(4);     // superscript
-        w.I16(1); w.I16(-2);            // underscore size, position
-        w.I16(1); w.I16(4);             // strikeout size, position
+        w.I16(width); w.I16(16); w.I16(0); w.I16(4);    // subscript size x/y, offset x/y
+        w.I16(width); w.I16(16); w.I16(0); w.I16(8);    // superscript
+        w.I16(2); w.I16(-4);            // underscore size, position
+        w.I16(2); w.I16(8);             // strikeout size, position
         w.U8(0x20); w.U8(0xFE); w.U8((byte)'?'); w.U8(0x20);   // Win 3.1 first/last/default/break
         w.U16(map[0].Unicode); w.U16(map[^1].Unicode); w.U16('?'); w.U16(' ');
         w.I32(1); w.I32(0);             // ptlBaseline
-        w.I32(ThinkJet.XUnitsPerInch); w.I32(ThinkJet.RowsPerInch);  // ptlAspect
+        w.I32(ThinkJet.UnitsPerInch); w.I32(ThinkJet.UnitsPerInch);  // ptlAspect
         w.I32(0); w.I32(1);             // ptlCaret
         w.I32(0); w.I32(Ascender); w.I32(width); w.I32(-Descender); // rclFontBox
         w.Bytes(new byte[4]);           // achVendId

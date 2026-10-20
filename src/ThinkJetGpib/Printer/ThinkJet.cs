@@ -31,10 +31,14 @@ public sealed record ThinkJetFont(int ResourceId, string Name, Pitch Pitch, int 
 /// </summary>
 public static class ThinkJet
 {
-    /// <summary>Horizontal unit used for text positions: 1/192 in (half a dot).</summary>
-    public const int XUnitsPerInch = 192;
-    /// <summary>Vertical unit: one dot row, 1/96 in.</summary>
+    /// <summary>The driver's page units, across and down: 1/192 in. Across, that is the high-density
+    /// dot grid on which every pitch's width is whole. Down, it keeps Windows' pixels square; the
+    /// bridge merges each pair of rows into one printer row.</summary>
+    public const int UnitsPerInch = 192;
+    /// <summary>A dot row on the printer: 1/96 in.</summary>
     public const int RowsPerInch = 96;
+    /// <summary>Driver units per printer dot row.</summary>
+    public const int UnitsPerRow = UnitsPerInch / RowsPerInch;
 
     /// <summary>Width of the print line in 1/192 in (6.67 in).</summary>
     public const int LineWidth = 1280;

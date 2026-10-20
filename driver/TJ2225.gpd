@@ -3,7 +3,7 @@
 *% HP 2225 ThinkJet (HP-IB) - Unidrv minidriver
 *%
 *% Text prints in the printer's own fonts (four pitches, with bold and
-*% underline); everything else prints as 192 x 96 dpi graphics.
+*% underline); everything else prints as graphics.
 *%
 *% The ThinkJet can only feed paper forward and has no command that moves the
 *% head across the line, so this driver does not talk to it directly. It
@@ -14,8 +14,8 @@
 *%
 *%     <ESC>%-12345X@TJLAYOUT     job signature (the bridge passes other jobs
 *%                                through unchanged)
-*%     <ESC>*p#X  <ESC>*p#Y       absolute position: X in 1/192 in, Y in dot
-*%                                rows (1/96 in); for text, Y is the baseline
+*%     <ESC>*p#X  <ESC>*p#Y       absolute position in 1/192 in; for text, Y
+*%                                is the baseline
 *%     <ESC>*b#W <data>           one graphics row at the current position,
 *%                                MSB = leftmost dot; Y then moves down a row
 *%     <ESC>&k#S                  pitch (in each font's UFM)
@@ -23,10 +23,13 @@
 *%     <ESC>&dD <ESC>&d@          underline on / off
 *%     <FF>                       end of page
 *%
-*% Master units are 1/192 in across and 1/96 in down: the ThinkJet's
+*% Master units are 1/192 in both ways. Across, that is the ThinkJet's
 *% high-density graphics grid, on which every pitch's character width is a
 *% whole number (16, 32, 9 and 18 units). The print line is 1280 units
-*% (6.67 in), 80 characters at 12 cpi.
+*% (6.67 in), 80 characters at 12 cpi. Down, the printer's dot rows are
+*% 1/96 in; the units are kept square because applications that size pictures
+*% by the horizontal resolution alone stretch them on a 192 x 96 dpi printer.
+*% The bridge merges each pair of graphics rows into one printer row.
 *%
 *% The fonts' metrics are in TJ2225.DLL, which the installer generates (see
 *% src/ThinkJetGpib/Driver/FontMetrics.cs).
@@ -37,7 +40,7 @@
 
 *% Must match the model string in TJ2225.inf exactly.
 *ModelName: "HP 2225 ThinkJet (GPIB)"
-*MasterUnits: PAIR(192, 96)
+*MasterUnits: PAIR(192, 192)
 *ResourceDLL: "TJ2225.DLL"
 *PrinterType: PAGE
 *MaxCopies: 1
@@ -54,7 +57,7 @@
 
 *% ---- Cursor ----------------------------------------------------------------
 *XMoveUnit: 192
-*YMoveUnit: 96
+*YMoveUnit: 192
 *Command: CmdXMoveAbsolute { *Cmd: "<1B>*p" %d{DestX}"X" }
 *Command: CmdYMoveAbsolute { *Cmd: "<1B>*p" %d{DestY}"Y" }
 *Command: CmdCR { *Cmd: "<0D>" }
@@ -152,9 +155,9 @@
     *DefaultOption: Option1
     *Option: Option1
     {
-        *Name: "192 x 96 dots per inch"
-        *DPI: PAIR(192, 96)
-        *TextDPI: PAIR(192, 96)
+        *Name: "192 x 192 dots per inch"
+        *DPI: PAIR(192, 192)
+        *TextDPI: PAIR(192, 192)
         *SpotDiameter: 100
         *Command: CmdBeginRaster { *Cmd: "<1B>*rA" }
         *Command: CmdEndRaster { *Cmd: "<1B>*rB" }
@@ -172,18 +175,18 @@
     *Option: LETTER
     {
         *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
-        *% 8.5 x 11 in = 1632 x 1056 units; print 6.67 x 10.5 in
-        *PrintableArea: PAIR(1280, 1008)
-        *PrintableOrigin: PAIR(176, 24)
-        *CursorOrigin: PAIR(176, 24)
+        *% 8.5 x 11 in = 1632 x 2112 units; print 6.67 x 10.5 in
+        *PrintableArea: PAIR(1280, 2016)
+        *PrintableOrigin: PAIR(176, 48)
+        *CursorOrigin: PAIR(176, 48)
     }
     *Option: A4
     {
         *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
-        *% 210 x 297 mm = 1587 x 1123 units; print 6.67 x 11.0 in
-        *PrintableArea: PAIR(1280, 1056)
-        *PrintableOrigin: PAIR(154, 24)
-        *CursorOrigin: PAIR(154, 24)
+        *% 210 x 297 mm = 1587 x 2245 units; print 6.67 x 11.0 in
+        *PrintableArea: PAIR(1280, 2112)
+        *PrintableOrigin: PAIR(154, 48)
+        *CursorOrigin: PAIR(154, 48)
     }
 }
 

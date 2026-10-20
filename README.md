@@ -78,8 +78,11 @@ universal printer driver. It gives Windows four **printer fonts**, one per Think
 
 All four can be bold and underlined. Windows lists them as 9 pt fonts; single-spaced, they print
 at the printer's 6 lines per inch. Courier New, Consolas and Lucida Console print in ThinkJet
-12cpi. Everything else (other fonts, pictures, lines) is rendered to a 1-bit bitmap at 192 × 96
-dpi, the ThinkJet's high-density graphics grid. The print line is 1280 dots (6.67 in) wide.
+12cpi. Everything else (other fonts, pictures, lines) is rendered to a 1-bit bitmap at 192 × 192
+dpi. The bridge merges each pair of rows, so it prints on the ThinkJet's high-density grid of
+192 dpi across by 96 dpi down. Windows sees square pixels, because many applications size
+pictures by the horizontal resolution alone and would stretch them on a 192 × 96 dpi printer.
+The print line is 1280 dots (6.67 in) wide.
 
 The fonts' metrics (UFM files) and the Unicode to Roman-8 table (GTT) are in `TJ2225.DLL`, a
 resource-only DLL that the installer generates (`src/ThinkJetGpib/Driver/`), so the project needs

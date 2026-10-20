@@ -112,10 +112,15 @@ internal sealed class DriverJob
 
     public DriverJob Raw(string text) { _s.Write(Encoding.Latin1.GetBytes(text)); return this; }
     public DriverJob Bytes(byte[] b) { _s.Write(b); return this; }
-    public DriverJob MoveTo(int x, int y) => Raw($"\x1B*p{x}X\x1B*p{y}Y");
+    /// <summary>Moves to <paramref name="x"/> (1/192 in) and printer row <paramref name="row"/>
+    /// (1/96 in, two driver units).</summary>
+    public DriverJob MoveTo(int x, int row) => Raw($"\x1B*p{x}X\x1B*p{row * ThinkJet.UnitsPerRow}Y");
     public DriverJob Font(Pitch p) => Raw($"\x1B&k{(int)p}S");
     public DriverJob Text(string t) => Raw(t);
-    public DriverJob Row(byte[] bits) => Raw($"\x1B*b{bits.Length}W").Bytes(bits);
+    /// <summary>One printer row of graphics: the same bits in both of its driver rows.</summary>
+    public DriverJob Row(byte[] bits) => HalfRow(bits).HalfRow(bits);
+    /// <summary>One driver row (1/192 in) of graphics.</summary>
+    public DriverJob HalfRow(byte[] bits) => Raw($"\x1B*b{bits.Length}W").Bytes(bits);
     public DriverJob PageEnd() => Raw("\x0C");
     public byte[] ToArray() => _s.ToArray();
 }
@@ -171,7 +176,29 @@ public class LayoutParserTests
         // ESC*p100x40Y sets both; ESC&l1O (unknown) is skipped; ESC(s10H is skipped.
         var job = new DriverJob().Raw("\x1B*p100x40Y\x1B&l1O\x1B(s10HZ").PageEnd().ToArray();
         var c = Assert.Single(Assert.Single(Parse(job)).Chars);
-        Assert.Equal((100, 40, (byte)'Z'), (c.X, c.Baseline, c.Code));
+        Assert.Equal((100, 20, (byte)'Z'), (c.X, c.Baseline, c.Code));
+    }
+
+    [Fact]
+    public void EachPairOfDriverRowsIsMergedIntoOnePrinterRow()
+    {
+        var job = new DriverJob().Raw("\x1B*p0x10Y")
+            .HalfRow(new byte[] { 0xF0 }).HalfRow(new byte[] { 0x0F })   // rows 10, 11 -> printer row 5
+            .HalfRow(new byte[] { 0x80 })                                // row 12 -> printer row 6
+            .PageEnd().ToArray();
+        var page = Assert.Single(Parse(job));
+        Assert.Equal(new[] { 5, 6 }, page.Rows.Keys);
+        Assert.Equal(0xFF, page.Rows[5][0]);
+        Assert.Equal(0x80, page.Rows[6][0]);
+    }
+
+    [Theory]
+    [InlineData(40, 20)]   // glyph's last driver row 39 is in printer row 19, the row above 20
+    [InlineData(41, 21)]   // last driver row 40 is in printer row 20
+    public void BaselinesMapToThePrinterRowBelowTheGlyph(int y, int row)
+    {
+        var job = new DriverJob().Raw($"\x1B*p0x{y}YZ").PageEnd().ToArray();
+        Assert.Equal(row, Assert.Single(Assert.Single(Parse(job)).Chars).Baseline);
     }
 
     [Fact]

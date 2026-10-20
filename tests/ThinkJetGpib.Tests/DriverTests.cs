@@ -99,7 +99,7 @@ public class FontMetricsTests
 
         int uni = (int)U32(ufm, 16);
         Assert.Equal(192, U16(ufm, uni + 12));        // wXRes
-        Assert.Equal(96, U16(ufm, uni + 14));         // wYRes
+        Assert.Equal(192, U16(ufm, uni + 14));        // wYRes
         int selectLength = (int)U32(ufm, uni + 24), selectOffset = (int)U32(ufm, uni + 28);
         Assert.Equal(font.SelectCommand, ufm.AsSpan(uni + selectOffset, selectLength).ToArray());
 
@@ -109,9 +109,9 @@ public class FontMetricsTests
         Assert.Equal(font.Name, Utf16z(ufm, ifi + I32(ufm, ifi + 8)));   // family
         Assert.Equal(font.Name, Utf16z(ufm, ifi + I32(ufm, ifi + 16)));  // face
         Assert.Equal(0x31, ufm[ifi + 45]);                                  // FIXED_PITCH | FF_MODERN
-        Assert.Equal(12, I16(ufm, ifi + 56));                               // fwdUnitsPerEm
-        Assert.Equal(12, I16(ufm, ifi + 60));                               // fwdWinAscender
-        Assert.Equal(4, I16(ufm, ifi + 62));                                // fwdWinDescender
+        Assert.Equal(24, I16(ufm, ifi + 56));                               // fwdUnitsPerEm: 12 rows
+        Assert.Equal(24, I16(ufm, ifi + 60));                               // fwdWinAscender
+        Assert.Equal(8, I16(ufm, ifi + 62));                                // fwdWinDescender
         Assert.Equal(font.Width, I16(ufm, ifi + 76));                       // fwdAveCharWidth
         Assert.Equal(font.Width, I16(ufm, ifi + 78));                       // fwdMaxCharInc
 
