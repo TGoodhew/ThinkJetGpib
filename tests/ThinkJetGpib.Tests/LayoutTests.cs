@@ -468,4 +468,13 @@ public class PrintJobTests
         }
         finally { Directory.Delete(dir, recursive: true); }
     }
+
+    [Fact]
+    public void AConnectionThatSendsNothingLeavesNoCapture()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "tj-capture-" + Guid.NewGuid());
+        using (Stream captured = PrintJob.Capture(new MemoryStream(), dir))
+            captured.CopyTo(Stream.Null);
+        Assert.False(Directory.Exists(dir) && Directory.EnumerateFiles(dir).Any());
+    }
 }

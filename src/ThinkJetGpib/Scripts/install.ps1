@@ -39,11 +39,11 @@ $state     = [ordered]@{
 function Save-State { $state | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8 }
 
 # ---- 1. Catalog + signature ------------------------------------------------------------------
-# Stamp DriverVer with the install time so each install's package is unique and newest (and never
-# dated in the future, which Inf2Cat rejects).
+# Stamp DriverVer with the install time, to the second, so each install's package is unique and
+# newest (and never dated in the future, which Inf2Cat rejects). Each field must stay below 65536.
 $now = Get-Date
-$driverVer = 'DriverVer={0},1.0.{1}.{2}' -f $now.ToString('MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture),
-    $now.ToString('yyMM'), $now.ToString('ddHH')
+$driverVer = 'DriverVer={0},1.{1}.{2}.{3}' -f $now.ToString('MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture),
+    $now.ToString('yyMM'), $now.ToString('ddHH'), $now.ToString('mmss')
 (Get-Content $inf) -replace '^DriverVer=.*$', $driverVer | Set-Content $inf -Encoding ASCII
 Detail $driverVer
 

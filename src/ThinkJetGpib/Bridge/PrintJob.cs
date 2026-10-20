@@ -24,13 +24,17 @@ public static class PrintJob
             yield return renderer.Render(page);
     }
 
-    /// <summary>Saves a copy of each job's bytes as it is read, for diagnosing what Windows sends.</summary>
+    /// <summary>Saves a copy of each job's bytes as it is read, for diagnosing what Windows sends.
+    /// Connections that send nothing (such as a port check) leave no file.</summary>
     public static Stream Capture(Stream input, string? directory)
     {
         if (string.IsNullOrWhiteSpace(directory)) return input;
-        Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, $"job-{DateTime.Now:yyyyMMdd-HHmmss-fff}.prn");
-        return new TeeStream(input, File.Create(path));
+        return new TeeStream(input, () =>
+        {
+            Directory.CreateDirectory(directory);
+            return File.Create(path);
+        });
     }
 
     private static byte[] ReadUpTo(Stream input, int count)
@@ -106,19 +110,23 @@ public static class PrintJob
         }
     }
 
-    /// <summary>Copies everything read from <paramref name="input"/> to <paramref name="copy"/>.</summary>
-    private sealed class TeeStream(Stream input, Stream copy) : ReadStream
+    /// <summary>Copies everything read from <paramref name="input"/> to a stream opened when the
+    /// first byte arrives.</summary>
+    private sealed class TeeStream(Stream input, Func<Stream> openCopy) : ReadStream
     {
+        private Stream? _copy;
+
         public override int Read(byte[] buffer, int offset, int count)
         {
             int n = input.Read(buffer, offset, count);
-            if (n > 0) copy.Write(buffer, offset, n); else copy.Flush();
+            if (n > 0) (_copy ??= openCopy()).Write(buffer, offset, n);
+            else _copy?.Flush();
             return n;
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) copy.Dispose();
+            if (disposing) _copy?.Dispose();
             base.Dispose(disposing);
         }
     }
