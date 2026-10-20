@@ -133,6 +133,41 @@ public class FontMetricsTests
     }
 }
 
+public class GpdTests
+{
+    private static string Gpd()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            string path = Path.Combine(dir.FullName, "driver", "TJ2225.gpd");
+            if (File.Exists(path)) return File.ReadAllText(path);
+        }
+        throw new FileNotFoundException("driver/TJ2225.gpd not found above the test output folder.");
+    }
+
+    /// <summary>
+    /// In a GPD command string % starts a parameter, so a literal % must be written %%. A lone %
+    /// makes Unidrv evaluate a parameter that doesn't exist, which crashes the print spooler.
+    /// </summary>
+    [Fact]
+    public void QuotedStringsEscapePercent()
+    {
+        var lines = Gpd().Split('\n').Where(l => !l.TrimStart().StartsWith("*%"));
+        foreach (string line in lines)
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(line, "\"[^\"]*\""))
+                Assert.DoesNotContain("%", m.Value.Replace("%%", ""));
+    }
+
+    [Fact]
+    public void JobSignatureMatchesTheBridge()
+    {
+        // What Unidrv sends for the CmdStartDoc string, after %% becomes %.
+        var start = System.Text.RegularExpressions.Regex.Match(Gpd(), "CmdStartDoc\\s*\\{[^}]*\\*Cmd:\\s*\"([^\"]*)\"");
+        string sent = start.Groups[1].Value.Replace("%%", "%").Replace("<1B>", "\x1B");
+        Assert.StartsWith(Encoding.ASCII.GetString(Bridge.LayoutParser.Signature), sent);
+    }
+}
+
 public class ResourceDllTests
 {
     [Fact]

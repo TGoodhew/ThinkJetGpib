@@ -45,10 +45,11 @@
 *PrintRateUnit: CPS
 
 *% ---- Job -----------------------------------------------------------------
+*% In a GPD string % starts a parameter; %% is a literal %.
 *Command: CmdStartDoc
 {
     *Order: JOB_SETUP.1
-    *Cmd: "<1B>%-12345X@TJLAYOUT<0D0A>"
+    *Cmd: "<1B>%%-12345X@TJLAYOUT<0D0A>"
 }
 
 *% ---- Cursor ----------------------------------------------------------------

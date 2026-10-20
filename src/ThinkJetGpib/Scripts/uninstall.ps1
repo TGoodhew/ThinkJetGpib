@@ -29,7 +29,16 @@ Step "Removing printer '$printerName'"
 if (Get-Printer -Name $printerName -ErrorAction SilentlyContinue) { Remove-Printer -Name $printerName } else { Detail 'not installed' }
 
 Step "Removing port $portName"
-if (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue) { Remove-PrinterPort -Name $portName } else { Detail 'not installed' }
+# The spooler can take a moment to release the port after its printer is removed.
+if (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue) {
+    foreach ($attempt in 1..5) {
+        try { Remove-PrinterPort -Name $portName -ErrorAction Stop; break }
+        catch {
+            if ($attempt -eq 5) { Write-Warning "Could not remove port ${portName}: $($_.Exception.Message)" }
+            else { Start-Sleep -Seconds 2 }
+        }
+    }
+} else { Detail 'not installed' }
 
 Step "Removing driver '$driverName'"
 function Remove-Driver {
