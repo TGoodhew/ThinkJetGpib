@@ -87,7 +87,10 @@
 *Command: CmdUnderlineOff { *Cmd: "<1B>&d@" }
 *RotateFont?: FALSE
 
-*% Fixed-pitch TrueType fonts print in the 12 cpi device font.
+*% Fixed-pitch TrueType fonts print in the 12 cpi device font. Substitution is
+*% on by default (the TrueType option "Substitute with device font"); without
+*% it Unidrv renders every TrueType font as graphics.
+*TTFSEnabled?: TRUE
 *TTFS: CourierNew
 {
     *TTFontName: "Courier New"

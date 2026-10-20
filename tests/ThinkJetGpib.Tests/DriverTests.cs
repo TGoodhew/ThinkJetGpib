@@ -158,6 +158,12 @@ public class GpdTests
                 Assert.DoesNotContain("%", m.Value.Replace("%%", ""));
     }
 
+    /// <summary>Without it the default TrueType option is "download", and Courier New etc. print
+    /// as graphics instead of in the printer's font.</summary>
+    [Fact]
+    public void TrueTypeSubstitutionIsOnByDefault() =>
+        Assert.Matches(@"(?m)^\*TTFSEnabled\?:\s*TRUE\s*$", Gpd());
+
     [Fact]
     public void JobSignatureMatchesTheBridge()
     {
