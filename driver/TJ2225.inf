@@ -1,8 +1,9 @@
 ; TJ2225.inf - HP 2225 ThinkJet (GPIB) Unidrv minidriver
 ;
-; A package-aware GPD minidriver on the inbox Unidrv core driver. The catalog
-; (tj2225.cat) is generated and signed on the target PC by the installer with a
-; local certificate; it is not shipped.
+; A package-aware GPD minidriver on the inbox Unidrv core driver. The font
+; resource DLL (TJ2225.DLL) and the catalog (tj2225.cat) are generated on the
+; target PC by the installer, which signs the catalog with a local
+; certificate; neither is shipped.
 
 [Version]
 Signature="$Windows NT$"
@@ -20,7 +21,7 @@ PnpLockdown=1
 "HP 2225 ThinkJet (GPIB)" = TJ2225_Install, ThinkJetGpib_TJ2225
 
 [TJ2225_Install]
-CopyFiles=@TJ2225.GPD
+CopyFiles=@TJ2225.GPD,@TJ2225.DLL
 DataFile=TJ2225.GPD
 CoreDriverSections="{D20EA372-DD35-4950-9ED8-A6335AFE79F0},UNIDRV.OEM,UNIDRV_DATA"
 
@@ -36,6 +37,7 @@ DefaultDestDir=66000
 
 [SourceDisksFiles.amd64]
 TJ2225.GPD=1
+TJ2225.DLL=1
 
 [Strings]
 Provider="ThinkJetGpib"

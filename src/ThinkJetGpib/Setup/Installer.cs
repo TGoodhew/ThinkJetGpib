@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using Microsoft.Win32;
 using ThinkJetGpib.Bridge;
+using ThinkJetGpib.Driver;
 
 namespace ThinkJetGpib.Setup;
 
@@ -59,6 +60,7 @@ public sealed class Installer(SetupOptions options)
             if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(InstalledExe), StringComparison.OrdinalIgnoreCase))
                 CopyOverInstalledExe(self);
             ExtractPayload(InstallDir);
+            WriteFontDll(Path.Combine(InstallDir, "driver"));
             config.Save(BridgeConfig.DefaultPath);
             Say($"Installed to {InstallDir}");
             Say($"Settings: {BridgeConfig.DefaultPath} ({config.Resource}, port {config.Port})");
@@ -220,6 +222,28 @@ public sealed class Installer(SetupOptions options)
             source.CopyTo(output);
         }
         return root;
+    }
+
+    /// <summary>The driver's font DLL is generated rather than shipped (see <see cref="FontMetrics"/>).</summary>
+    private static void WriteFontDll(string driverDir) =>
+        File.WriteAllBytes(Path.Combine(driverDir, FontMetrics.DllName), FontMetrics.BuildResourceDll());
+
+    /// <summary>Writes the complete driver package (INF, GPD and font DLL) to <paramref name="dir"/>.</summary>
+    public static void WriteDriverFiles(string dir)
+    {
+        string temp = Path.Combine(Path.GetTempPath(), "ThinkJetGpib-export-" + Environment.ProcessId);
+        try
+        {
+            ExtractPayload(temp);
+            Directory.CreateDirectory(dir);
+            foreach (string file in Directory.GetFiles(Path.Combine(temp, "driver")))
+                File.Copy(file, Path.Combine(dir, Path.GetFileName(file)), overwrite: true);
+            WriteFontDll(dir);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); } catch (Exception) { }
+        }
     }
 
     /// <summary>Runs a script in 64-bit Windows PowerShell (this process is 32-bit, so go through

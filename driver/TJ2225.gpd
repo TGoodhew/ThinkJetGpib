@@ -2,57 +2,107 @@
 *% ===========================================================================
 *% HP 2225 ThinkJet (HP-IB) - Unidrv minidriver
 *%
-*% Raster-only: Unidrv renders every page (text included) to a 96 x 96 dpi
-*% 1-bit bitmap and sends it with the ThinkJet raster commands that were
-*% confirmed on the bench (GPIB0::5, Oct 2026):
-*%     ESC*rA            start raster graphics
-*%     ESC*b<n>W <data>  one dot row, n bytes, MSB = leftmost dot
-*%     ESC*rB            end raster graphics
-*%     ESC*rB ESC*rA     between bands (seam test)
+*% Text prints in the printer's own fonts (four pitches, with bold and
+*% underline); everything else prints as 192 x 96 dpi graphics.
 *%
-*% The print line is 640 dots = 8.0 in. Master units are 1/96 in, so every
-*% position and size below is in dots.
+*% The ThinkJet can only feed paper forward and has no command that moves the
+*% head across the line, so this driver does not talk to it directly. It
+*% describes each page in a small PCL-style language (absolute positions,
+*% text, graphics rows), and the ThinkJetGpib bridge service turns each page
+*% into ThinkJet commands, printing it top to bottom. See
+*% src/ThinkJetGpib/Bridge/LayoutParser.cs and PageRenderer.cs.
 *%
-*% Bytes leave the spooler on a Standard TCP/IP RAW port (127.0.0.1:9100)
-*% and the ThinkJetGpib bridge service writes them to the printer over
-*% NI-VISA.
+*%     <ESC>%-12345X@TJLAYOUT     job signature (the bridge passes other jobs
+*%                                through unchanged)
+*%     <ESC>*p#X  <ESC>*p#Y       absolute position: X in 1/192 in, Y in dot
+*%                                rows (1/96 in); for text, Y is the baseline
+*%     <ESC>*b#W <data>           one graphics row at the current position,
+*%                                MSB = leftmost dot; Y then moves down a row
+*%     <ESC>&k#S                  pitch (in each font's UFM)
+*%     <ESC>(s1B <ESC>(s0B        bold on / off
+*%     <ESC>&dD <ESC>&d@          underline on / off
+*%     <FF>                       end of page
+*%
+*% Master units are 1/192 in across and 1/96 in down: the ThinkJet's
+*% high-density graphics grid, on which every pitch's character width is a
+*% whole number (16, 32, 9 and 18 units). The print line is 1280 units
+*% (6.67 in), 80 characters at 12 cpi.
+*%
+*% The fonts' metrics are in TJ2225.DLL, which the installer generates (see
+*% src/ThinkJetGpib/Driver/FontMetrics.cs).
 *% ===========================================================================
-*GPDFileVersion: "1.0"
+*GPDFileVersion: "2.0"
 *GPDFileName: "TJ2225.GPD"
 *Include: "StdNames.gpd"
 
 *% Must match the model string in TJ2225.inf exactly.
 *ModelName: "HP 2225 ThinkJet (GPIB)"
-*MasterUnits: PAIR(96, 96)
-*PrinterType: SERIAL
+*MasterUnits: PAIR(192, 96)
+*ResourceDLL: "TJ2225.DLL"
+*PrinterType: PAGE
 *MaxCopies: 1
 *PrintRate: 150
 *PrintRateUnit: CPS
 
-*% ---- Raster emission ------------------------------------------------------
-*% Every row is sent in full (blank rows too). The driver then never needs a
-*% vertical or horizontal cursor move, which the ThinkJet raster mode has no
-*% command for: each ESC*b row starts at the left margin and advances the
-*% paper one dot row.
-*OutputDataFormat: H_BYTE
-*RasterSendAllData?: TRUE
-*OptimizeLeftBound?: FALSE
-*CursorXAfterSendBlockData: AT_CURSOR_X_ORIGIN
-*CursorYAfterSendBlockData: AUTO_INCREMENT
+*% ---- Job -----------------------------------------------------------------
+*Command: CmdStartDoc
+{
+    *Order: JOB_SETUP.1
+    *Cmd: "<1B>%-12345X@TJLAYOUT<0D0A>"
+}
 
-*% ---- Cursor commands (CR, LF and FF are required by Unidrv) ---------------
-*% Eject each page with FF (the default, FALSE, would try to move down the
-*% page with cursor commands this printer doesn't have).
-*EjectPageWithFF?: TRUE
+*% ---- Cursor ----------------------------------------------------------------
+*XMoveUnit: 192
+*YMoveUnit: 96
+*Command: CmdXMoveAbsolute { *Cmd: "<1B>*p" %d{DestX}"X" }
+*Command: CmdYMoveAbsolute { *Cmd: "<1B>*p" %d{DestY}"Y" }
 *Command: CmdCR { *Cmd: "<0D>" }
 *Command: CmdLF { *Cmd: "<0A>" }
 *Command: CmdFF { *Cmd: "<0C>" }
+*CursorXAfterCR: AT_CURSOR_X_ORIGIN
+*EjectPageWithFF?: TRUE
 
-*% Start each page with the head at column 0.
-*Command: CmdStartPage
+*% ---- Graphics --------------------------------------------------------------
+*% Blank rows are skipped (the next row is positioned with ESC*p#Y). Each row
+*% starts at the left edge of the print line.
+*OutputDataFormat: H_BYTE
+*RasterSendAllData?: FALSE
+*OptimizeLeftBound?: FALSE
+*StripBlanks: LIST(TRAILING)
+*CursorXAfterSendBlockData: AT_CURSOR_X_ORIGIN
+*CursorYAfterSendBlockData: AUTO_INCREMENT
+
+*% ---- Fonts -----------------------------------------------------------------
+*% Device fonts in TJ2225.DLL; IDs match ThinkJet.Fonts in the bridge.
+*%   1 ThinkJet 12cpi    2 ThinkJet 21.3cpi    3 ThinkJet 6cpi    4 ThinkJet 10.7cpi
+*CharPosition: BASELINE
+*DefaultFont: 1
+*Command: CmdBoldOn { *Cmd: "<1B>(s1B" }
+*Command: CmdBoldOff { *Cmd: "<1B>(s0B" }
+*Command: CmdUnderlineOn { *Cmd: "<1B>&dD" }
+*Command: CmdUnderlineOff { *Cmd: "<1B>&d@" }
+*RotateFont?: FALSE
+
+*% Fixed-pitch TrueType fonts print in the 12 cpi device font.
+*TTFS: CourierNew
 {
-    *Order: PAGE_SETUP.1
-    *Cmd: "<0D>"
+    *TTFontName: "Courier New"
+    *DevFontName: "ThinkJet 12cpi"
+}
+*TTFS: Courier
+{
+    *TTFontName: "Courier"
+    *DevFontName: "ThinkJet 12cpi"
+}
+*TTFS: Consolas
+{
+    *TTFontName: "Consolas"
+    *DevFontName: "ThinkJet 12cpi"
+}
+*TTFS: LucidaConsole
+{
+    *TTFontName: "Lucida Console"
+    *DevFontName: "ThinkJet 12cpi"
 }
 
 *Feature: Orientation
@@ -66,6 +116,22 @@
     *Option: LANDSCAPE_CC270
     {
         *Name: "Landscape"
+    }
+}
+
+*% The printer's fonts only print across the paper, so landscape pages are
+*% all graphics.
+*switch: Orientation
+{
+    *case: PORTRAIT
+    {
+        *DeviceFonts: LIST(1, 2, 3, 4)
+        *TextCaps: LIST(TC_OP_CHARACTER, TC_EA_DOUBLE, TC_UA_ABLE, TC_RA_ABLE)
+    }
+    *case: LANDSCAPE_CC270
+    {
+        *DeviceFonts: LIST()
+        *TextCaps: LIST(TC_RA_ABLE)
     }
 }
 
@@ -85,9 +151,9 @@
     *DefaultOption: Option1
     *Option: Option1
     {
-        *Name: "96 x 96 dots per inch"
-        *DPI: PAIR(96, 96)
-        *TextDPI: PAIR(96, 96)
+        *Name: "192 x 96 dots per inch"
+        *DPI: PAIR(192, 96)
+        *TextDPI: PAIR(192, 96)
         *SpotDiameter: 100
         *Command: CmdBeginRaster { *Cmd: "<1B>*rA" }
         *Command: CmdEndRaster { *Cmd: "<1B>*rB" }
@@ -95,9 +161,9 @@
     }
 }
 
-*% Printable width is the 640-dot line, centred on the sheet. The printable
-*% height stops short of the full page so the closing form feed always moves
-*% to the next top-of-form instead of landing on it.
+*% The printable width is the 1280-unit (6.67 in) print line, centred on the
+*% sheet. The printable height stops short of the full page so the closing form
+*% feed always moves to the next top-of-form instead of landing on it.
 *Feature: PaperSize
 {
     *Name: "Paper Size"
@@ -105,18 +171,18 @@
     *Option: LETTER
     {
         *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
-        *% 8.5 x 11 in = 816 x 1056 dots; print 8.0 x 10.5 in
-        *PrintableArea: PAIR(640, 1008)
-        *PrintableOrigin: PAIR(88, 24)
-        *CursorOrigin: PAIR(88, 24)
+        *% 8.5 x 11 in = 1632 x 1056 units; print 6.67 x 10.5 in
+        *PrintableArea: PAIR(1280, 1008)
+        *PrintableOrigin: PAIR(176, 24)
+        *CursorOrigin: PAIR(176, 24)
     }
     *Option: A4
     {
         *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
-        *% 210 x 297 mm = 794 x 1123 dots; print 8.0 x 11.0 in
-        *PrintableArea: PAIR(640, 1056)
-        *PrintableOrigin: PAIR(77, 24)
-        *CursorOrigin: PAIR(77, 24)
+        *% 210 x 297 mm = 1587 x 1123 units; print 6.67 x 11.0 in
+        *PrintableArea: PAIR(1280, 1056)
+        *PrintableOrigin: PAIR(154, 24)
+        *CursorOrigin: PAIR(154, 24)
     }
 }
 
