@@ -21,6 +21,9 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
 - Raster commands (Service Manual Table 10-3, p. 10-4): `ESC*r640S` low density (640 dots per
   line, 96 x 96 dpi), `ESC*r1280S` high density (1280 dots per line, 192 x 96 dpi), `ESC*rA` start
   raster, `ESC*b#W` one dot row, `ESC*rB` end raster. The ThinkJet speaks PCL Level I.
+- The density stays set after a job ends. The 0.1.0 driver never sent `ESC*r#S`, and its test
+  page printed at half width (bench, 2026-12-18), so the printer was evidently still in high
+  density from an earlier job. Every job must set the density (`PageRenderer.JobStart` does).
 - Specs (Service Manual p. 1-6): printable width 6.7 in; dot size 0.007 in; buffer 1 KB. At 96 dpi
   (pitch 0.0104 in) adjacent dots never touch; at 192 dpi across they overlap.
 - Pitches (`ESC&k#S`): 0 normal 12 cpi, 1 expanded 6 cpi, 2 compressed 21.3 cpi, 3 expanded-
