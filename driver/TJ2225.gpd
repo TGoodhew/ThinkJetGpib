@@ -168,9 +168,14 @@
     }
 }
 
-*% The printable width is the 1280-unit (6.67 in) print line, centred on the
-*% sheet. The printable height stops short of the full page so the closing form
-*% feed always moves to the next top-of-form instead of landing on it.
+*% The printable width is the 1280-unit (6.67 in) print line. The origin is
+*% where the 2225A puts the line's first dot and its first row, measured with a
+*% frame test on Letter (bench, 2026-12-19): 24.5 mm (0.965 in) from the left
+*% edge, 22 mm from the right, and 17.5 mm (0.69 in) below the top edge, with
+*% top of form set as the 2225A Reference Manual says (p. 1-16): perforation
+*% just above the pinch rollers. The printable height is 10.0 in, which leaves
+*% 0.31 in at the bottom, so the closing form feed always moves to the next
+*% top of form instead of landing on it.
 *Feature: PaperSize
 {
     *Name: "Paper Size"
@@ -178,18 +183,19 @@
     *Option: LETTER
     {
         *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
-        *% 8.5 x 11 in = 1632 x 2112 units; print 6.67 x 10.5 in
-        *PrintableArea: PAIR(1280, 2016)
-        *PrintableOrigin: PAIR(176, 48)
-        *CursorOrigin: PAIR(176, 48)
+        *% 8.5 x 11 in = 1632 x 2112 units; print 6.67 x 10.0 in
+        *PrintableArea: PAIR(1280, 1920)
+        *PrintableOrigin: PAIR(185, 132)
+        *CursorOrigin: PAIR(185, 132)
     }
     *Option: A4
     {
         *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
-        *% 210 x 297 mm = 1587 x 2245 units; print 6.67 x 11.0 in
-        *PrintableArea: PAIR(1280, 2112)
-        *PrintableOrigin: PAIR(154, 48)
-        *CursorOrigin: PAIR(154, 48)
+        *% 210 x 297 mm = 1587 x 2245 units; print 6.67 x 10.0 in. Not checked on
+        *% the bench: the line is centred across the sheet, and the top is Letter's.
+        *PrintableArea: PAIR(1280, 1920)
+        *PrintableOrigin: PAIR(154, 132)
+        *CursorOrigin: PAIR(154, 132)
     }
 }
 

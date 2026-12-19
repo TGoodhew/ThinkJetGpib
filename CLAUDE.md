@@ -69,11 +69,19 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   0.917 in, so the line prints about 0.07 in (14 units) further right than Windows thinks. The
   mixed page's frame (the printable area's full width, scanned at 1200 dpi and corrected for a
   0.9 degree skew) printed whole and 6.67 in long, 0.96 in from the left perforation and 0.87 in
-  from the right: about 0.045 in (9 units) right of 0.917. Still to do: the top origin (the
-  October scan suggested the first row lands 0.25-0.3 in low), which needs a scan that shows the
-  top tear line. The E4419B record (2026-12-18) at 100% is cropped exactly as in October; with
-  Acrobat's Page Sizing "Fit" it prints whole. Acrobat's command-line print (`/t`) prints at
-  100%, so a bench print that must fit goes through the Print dialog.
+  from the right: about 0.045 in (9 units) right of 0.917. Frame test (bench, 2026-12-19, through
+  the driver, measured with a ruler on the sheet): the left line is 24.5 mm (0.965 in) from the
+  left edge, the right 22 mm from the right edge, and the top line is 17.5 mm (0.69 in) below the
+  top edge, with top of form set with the perforation just above the pinch rollers (Tony's
+  loading, and the Reference Manual's normal setting, p. 1-16). The 10.5 in frame ran off the
+  bottom. So the GPD now has PrintableOrigin (185, 132) and a 10.0 in printable height on Letter.
+  The vertical origin depends on how the paper is loaded: the README says how. Rechecked with
+  0.2.2 (same day, ruler): left 24.5 mm, right 22 mm, top 18.5 mm, bottom 8 mm, the whole frame
+  on the sheet. The top came out 1 mm lower than on the first sheet. Watch for it growing over a
+  long job: that would be feed drift, not the origin. The E4419B record
+  (2026-12-18) at 100% is cropped exactly as in October; with Acrobat's Page Sizing "Fit" it
+  prints whole. Acrobat's command-line print (`/t`) prints at 100%, so a bench print that must
+  fit goes through the Print dialog.
 - **#2 Coloured and grey content is dithered** into faint dots. Bench, E4419B record
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
