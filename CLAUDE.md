@@ -66,8 +66,14 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   TrueType text are still dithered.
 - **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the
   head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
-  192 1-on/1-off, which matches 96 solid. In 96 dpi mode only, every bar has a pale line near
-  row 8 of 16, perhaps 8-row passes with a paper-advance gap. It matters only with
+  192 1-on/1-off, which matches 96 solid. A 1200 dpi scan of the same page: along the line the
+  dots repeat every 6.25 px (exactly 192 dpi) and the 192 solid bar is nearly flat, so the dots
+  merge. In 96 dpi mode only, each 16-row bar prints 15 rows: rows 1-8, one empty row position,
+  then 7 rows. The bar is as tall as at 192 and each raster block advances the paper the same
+  distance, so a row of data is lost, not a feed gap. It isn't a dead nozzle: every bar starts
+  right after a text line, so the head is in the same place for both sections, and the 192 bars
+  print all 16 rows. Still unknown: whether row 9 is dropped, or rows 9-15 move down one and row
+  16 is dropped (a test with a different mark on each row would tell). It matters only with
   `HighDensityGraphics=false`.
 
 ## Bench checklist for this build
