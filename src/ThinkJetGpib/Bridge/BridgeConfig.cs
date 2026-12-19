@@ -15,6 +15,10 @@ public sealed class BridgeConfig
     // low (issue #8). An old bridge.ini that still has the key is read without error.
     /// <summary>If set, a copy of every job as received from Windows is saved in this folder.</summary>
     public string CaptureDir { get; set; } = "";
+    /// <summary>Dot gain for shading the bridge halftones (<see cref="HalftoneSettings.DotGain"/>).</summary>
+    public double DotGain { get; set; } = HalftoneSettings.DefaultDotGain;
+
+    public HalftoneSettings Halftone => new(DotGain);
 
     public static string DataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ThinkJetGpib");
@@ -39,6 +43,7 @@ public sealed class BridgeConfig
                 case "timeoutms": config.TimeoutMs = ParseInt(value, 1000, 3_600_000, key); break;
                 case "chunkbytes": config.ChunkBytes = ParseInt(value, 16, 1 << 20, key); break;
                 case "capturedir": config.CaptureDir = value; break;
+                case "dotgain": config.DotGain = ParseDouble(value, 1.0, 4.0, key); break;
             }
         }
         return config;
@@ -63,6 +68,8 @@ public sealed class BridgeConfig
             $"ChunkBytes={ChunkBytes}",
             "# Folder to save a copy of every job received from Windows, for troubleshooting. Empty: off.",
             $"CaptureDir={CaptureDir}",
+            "# Shading printed in colour mode: 1 = none, higher = lighter (1.0 to 4.0).",
+            $"DotGain={DotGain.ToString(System.Globalization.CultureInfo.InvariantCulture)}",
         });
     }
 
@@ -79,5 +86,13 @@ public sealed class BridgeConfig
         if (!int.TryParse(value, out int n) || n < min || n > max)
             throw new FormatException($"bridge.ini: {key}={value} is not a number from {min} to {max}.");
         return n;
+    }
+
+    private static double ParseDouble(string value, double min, double max, string key)
+    {
+        if (!double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)
+            || d < min || d > max)
+            throw new FormatException($"bridge.ini: {key}={value} is not a number from {min} to {max}.");
+        return d;
     }
 }

@@ -13,6 +13,7 @@
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\BridgeConfig.cs" Link="Bridge\BridgeConfig.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\LayoutParser.cs" Link="Bridge\LayoutParser.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\PageRenderer.cs" Link="Bridge\PageRenderer.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\Halftoner.cs" Link="Bridge\Halftoner.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\PrintJob.cs" Link="Bridge\PrintJob.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\DensityTest.cs" Link="Bridge\DensityTest.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Printer\*.cs" Link="Printer\%(Filename)%(Extension)" />

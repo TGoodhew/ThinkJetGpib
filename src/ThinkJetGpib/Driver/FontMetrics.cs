@@ -210,11 +210,13 @@ public static class FontMetrics
     /// <summary>File name of the driver's resource DLL (the GPD's *ResourceDLL).</summary>
     public const string DllName = "TJ2225.DLL";
 
-    /// <summary>All resources for the driver's resource DLL: the GTT and one UFM per font.</summary>
+    /// <summary>All resources for the driver's resource DLL: the GTT, one UFM per font, and the
+    /// threshold halftone pattern.</summary>
     public static IReadOnlyList<(int Type, int Id, byte[] Data)> Resources()
     {
         var list = new List<(int, int, byte[])> { (ResourceDll.RC_GTT, GlyphTableId, GlyphTable()) };
         foreach (ThinkJetFont font in ThinkJet.Fonts) list.Add((ResourceDll.RC_UFM, font.ResourceId, Ufm(font)));
+        list.Add((ResourceDll.RC_HTPATTERN, ThresholdPattern.ResourceId, ThresholdPattern.Build()));
         return list;
     }
 

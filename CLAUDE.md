@@ -87,15 +87,35 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
   grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
-  Option, not planned yet (Tony, 2026-12-19): a "Black and white" choice in the GPD's Halftone
-  feature, using a custom pattern (`*rcHTPatternID`, `*HTPatternSize`) held in TJ2225.DLL. If
-  every cell of the pattern has the same threshold, GDI thresholds instead of dithering. With a
-  cutoff around 60-70% grey, coloured and grey text would print solid black and light fills would
-  turn white, but photos and shading would be lost. So it would sit beside the dithered default
-  in Printing Preferences, with the default still to be decided. GDI adjusts colour and gamma
-  first, so the real cutoff needs a bench print of swatches. The heavier alternative is a
-  rendering plug-in (`IPrintOemUni::ImageProcessing`, a C++ COM DLL), which sees the page before
-  halftoning.
+  Being built (Tony, 2026-12-19): Option 1, a threshold choice in the Halftone feature, and
+  Option 3, an 8-bit grey mode the bridge halftones itself.
+  - **Which text gets dithered** (bench, 2026-12-19, test PDFs printed from Acrobat, scanned at
+    600 dpi). Text that reaches Windows as text prints solid black whatever its colour, even 20%
+    grey: non-embedded Helvetica, and Arial embedded as a simple TrueType font. Text in a font
+    embedded as Type0 (CIDFontType2, Identity-H) is dithered like any fill, except pure black.
+    That is how QuestPDF embeds Lato in the E4419B record, and how most current software embeds
+    fonts. QuestPDF's flipped text matrix makes no difference. Evidently Acrobat draws Type0
+    text as shapes. Acrobat's "Print in grayscale" changes nothing: the job is byte-identical.
+  - **Tone** (same sheets, the grey step wedge, darkness relative to the 100% step): 10% 8,
+    20% 24, 30% 41, 40% 53, 50% 64, 60% 71, 70% 81, 80% 93, 90% 100, 100% 99. Mid-tones print
+    10-15 points too dark and 80-100% merge. Yellow vanishes, cyan is faint, text on 50% and dark
+    blue bands can't be read, thin grey and blue lines break up, photos are coarse.
+  - **8-bit grey from Unidrv** (print to file on this PC). `DevBPP 8`/`DrvBPP 8` with
+    `*Color?: FALSE` is rejected (CreateDC fails); 24 bpp RGB is rejected too. What works:
+    `*Color?: TRUE`, `*PaletteSize: 256`, `*PaletteProgrammable?: FALSE`, and the printer's
+    default DEVMODE set to colour (`Set-PrintConfiguration -Color $true`); when the DEVMODE is
+    monochrome Unidrv picks the 1 bpp option. Rows are one byte per pixel, trailing white
+    stripped, and device fonts still go out as text. The palette is the 6x6x6 cube, index =
+    36B + 6G + R with levels x51, except index 0 is white, 7 is black and 215 is unused.
+    Colours on the cube print as one index; others GDI dithers between neighbouring entries in a
+    4x4 pattern after a brightening curve (grey 32 -> mean 67, 64 -> 127, 128 -> 191,
+    192 -> 230); exact cube greys 51, 102, 153 and 204 pass unchanged. The measured curve is
+    `grey-transfer` in the Option 3 halftoner.
+  - **Custom halftone pattern** (WDK headers, `minidrv.h`, `winddi.h`): `RC_HTPATTERN` is
+    resource type 264; a pattern is `HTNumPatterns` x (w*h rounded up to 4) bytes, sizes 4 to
+    256; each byte is an additive-intensity threshold, 0 = always black, 1-255 the grey levels.
+    The rejected alternative is a rendering plug-in (`IPrintOemUni::ImageProcessing`, a C++ COM
+    DLL), which sees the page before halftoning.
 - **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the
   head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
   192 1-on/1-off, which matches 96 solid. A 1200 dpi scan of the same page: along the line the

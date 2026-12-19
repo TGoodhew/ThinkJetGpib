@@ -18,6 +18,8 @@
 *%                                is the baseline
 *%     <ESC>*b#W <data>           one graphics row at the current position,
 *%                                MSB = leftmost dot; Y then moves down a row
+*%     <ESC>*t#G                  rows that follow: 1 = one bit per dot, 8 = one
+*%                                palette index per dot (see ColorMode)
 *%     <ESC>&k#S                  pitch (in each font's UFM)
 *%     <ESC>(s1B <ESC>(s0B        bold on / off
 *%     <ESC>&dD <ESC>&d@          underline on / off
@@ -199,6 +201,56 @@
     }
 }
 
+*% Graphics (issue #2). The printer only prints black dots, but in colour
+*% mode the driver sends one palette index per dot (8 bits per pixel; the
+*% palette is the 6x6x6 colour cube) and the bridge halftones the page itself:
+*% thin features such as text and lines print solid black, and areas are
+*% error-diffused. In black-and-white mode Windows dithers the page to 1 bit
+*% per pixel. Applications choose between the two with their Colour / Black
+*% and white setting; the installer makes colour the printer's default.
+*% Unidrv only accepts 8 bits per pixel as a colour mode with a fixed
+*% palette: *Color?: FALSE at 8 bpp, and 24 bpp, are rejected (bench,
+*% 2026-12-19). Each option sends a marker so the bridge knows which kind of
+*% rows follow: ESC*t1G or ESC*t8G.
+*Feature: ColorMode
+{
+    *Name: "Graphics"
+    *DefaultOption: Grey
+    *Option: Mono
+    {
+        *Name: "Black and white (Windows dithering)"
+        *DevNumOfPlanes: 1
+        *DevBPP: 1
+        *DrvBPP: 1
+        *Color?: FALSE
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.10
+            *Cmd: "<1B>*t1G"
+        }
+    }
+    *Option: Grey
+    {
+        *Name: "Colour: solid text, shading by the bridge"
+        *DevNumOfPlanes: 1
+        *DevBPP: 8
+        *DrvBPP: 8
+        *Color?: TRUE
+        *PaletteSize: 256
+        *PaletteProgrammable?: FALSE
+        *Command: CmdSelect
+        {
+            *Order: DOC_SETUP.10
+            *Cmd: "<1B>*t8G"
+        }
+    }
+}
+
+*% How Windows dithers in black-and-white mode. "Solid black, no shading"
+*% uses a pattern in TJ2225.DLL (resource type RC_HTPATTERN, ID 1) whose cells
+*% all have the same threshold, so dots are black or white by how dark they
+*% are: coloured and grey text and lines print solid, light fills and shading
+*% print white (src/ThinkJetGpib/Driver/ThresholdPattern.cs).
 *Feature: Halftone
 {
     *Name: "Dithering"
@@ -206,6 +258,13 @@
     *Option: HT_PATSIZE_AUTO
     {
         *Name: "Auto Select"
+    }
+    *Option: SolidBlack
+    {
+        *Name: "Solid black, no shading"
+        *rcHTPatternID: 1
+        *HTPatternSize: PAIR(4, 4)
+        *HTNumPatterns: 1
     }
     *Option: HT_PATSIZE_SUPERCELL_M
     {

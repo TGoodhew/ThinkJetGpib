@@ -8,7 +8,7 @@ namespace ThinkJetGpib.Driver;
 public static class ResourceDll
 {
     /// <summary>Unidrv resource types (minidrv.h).</summary>
-    public const int RC_UFM = 260, RC_GTT = 261;
+    public const int RC_UFM = 260, RC_GTT = 261, RC_HTPATTERN = 264;
 
     private const int FileAlignment = 0x200;
     private const int SectionAlignment = 0x1000;
