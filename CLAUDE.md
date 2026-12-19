@@ -1,0 +1,72 @@
+# ThinkJetGpib: notes for Claude
+
+Windows Unidrv (GPD) driver, with printer fonts, plus a GPIB print bridge service for an HP 2225A
+ThinkJet. README.md has the architecture.
+
+- Test: `dotnet test tests\ThinkJetGpib.Tests` (no hardware, runs anywhere).
+- Build the installer: `packaging\Build-Installer.ps1 [-Version X.Y.Z] -SignScript <path>`
+  (or `THINKJETGPIB_SIGN_SCRIPT`). Inno Setup 6. Output `dist\ThinkJetGpib-Setup-<version>.exe`.
+- Test the installer: `packaging\Invoke-SandboxTest.ps1` (Windows Sandbox, headless, ~3 min).
+  It runs `wsb exec` as SYSTEM, because the sandbox window never logs on on the dev PC.
+- The printer is at **GPIB0::5::INSTR** (confirmed 2026-12-18: serial poll returns 4, Buffer Empty;
+  text sent there prints). The bus has an HP-IB extender, so every address lists as present:
+  use a serial poll, which times out on empty addresses, to see what is really there.
+
+## ThinkJet facts (from HP manuals and the bench, not guesses)
+
+Manuals: ThinkJet Service Manual 02225-90079 (Nov 86), 2225A Reference Manual 02225-90007
+(Jan 84), and the PCL Implementor's Guide, in the manual library (ManualForge, folder `PCL`). In
+the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans with no text layer.
+
+- Raster commands (Service Manual Table 10-3, p. 10-4): `ESC*r640S` low density (640 dots per
+  line, 96 x 96 dpi), `ESC*r1280S` high density (1280 dots per line, 192 x 96 dpi), `ESC*rA` start
+  raster, `ESC*b#W` one dot row, `ESC*rB` end raster. The ThinkJet speaks PCL Level I.
+- Specs (Service Manual p. 1-6): printable width 6.7 in; dot size 0.007 in; buffer 1 KB. At 96 dpi
+  (pitch 0.0104 in) adjacent dots never touch; at 192 dpi across they overlap.
+- Pitches (`ESC&k#S`): 0 normal 12 cpi, 1 expanded 6 cpi, 2 compressed 21.3 cpi, 3 expanded-
+  compressed 10.7 cpi. Widths in 1/192 in: 16, 32, 9, 18. A space advances exactly one character.
+- Text prints in one 12-row pass of the head. Capitals fill rows 1-9 of that cell, descenders 10-11,
+  and row 0 lines up with the first graphics row sent after the text. Graphics sent after text
+  print over it. Text column c starts at graphics dot 8c (bench, Oct 2026).
+- No command moves the head across the line, and paper only feeds forward.
+- Serial poll status byte (Reference Manual p. D-5, Table D-3; the page is an OCR'd scan): bit 7
+  Self Test Failed, 5 Out of Paper, 3 Buffer Full, 2 Buffer Empty, 0 Carriage Motion Disabled;
+  6, 4 and 1 are always 0. Idle is 4. A freshly powered printer polled 0 once, before any data.
+- Rear switches: Listen Always (if on, it prints everything on the bus and can't be polled), SRQ
+  enable, I/O diagnostic, address (Service Manual p. 5-6; Reference Manual p. D-4).
+- The printer is designed for about 1 in side margins on 8.5 in paper (Reference Manual p. 1-17).
+
+## How the driver works now
+
+- The GPD gives Windows four printer fonts (ThinkJet 12cpi, 21.3cpi, 6cpi, 10.7cpi), with bold and
+  underline. Courier New, Consolas and Lucida Console are substituted with ThinkJet 12cpi
+  (`*TTFSEnabled?`). Font metrics are in TJ2225.DLL, which `--configure` generates
+  (`src/ThinkJetGpib/Driver/`).
+- Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape). The
+  bridge merges each pair of rows onto the printer's 192 x 96 grid. `HighDensityGraphics=false` in
+  bridge.ini prints at 96 x 96 instead.
+- The GPD describes each page in a small PCL-style language (header of `TJ2225.gpd`), behind a job
+  signature. The bridge (`LayoutParser`, `PageRenderer`) lays it out top to bottom. Jobs without
+  the signature pass through unchanged.
+- In a GPD command string `%` starts a parameter: a literal one is `%%`. An unescaped one crashed
+  the spooler (UNIDRV!IProcessTokenStream).
+
+## Print-quality status (December 2026)
+
+- **#1 Clipping, left and right.** The print line is 6.67 in. The geometry is right; documents
+  with margins under about 0.92 in are cropped. Still to do: a frame test to fine-tune
+  PrintableOrigin (the scan suggested the first row lands 0.25-0.3 in low), and a README note on
+  "Fit to printable area".
+- **#2 Coloured and grey content is dithered** into faint dots. Text in printer fonts now prints
+  solid, which should fix most of it. Not checked on the bench yet. Light fills and coloured
+  TrueType text are still dithered.
+- **#3 192 x 96 dpi.** Done (device-fonts). `--density-test` prints a comparison page. Open
+  question: can the head fire horizontally adjacent dots in one pass at 192 dpi?
+
+## Bench checklist for this build
+
+1. Stop the service, then `ThinkJetGpib.exe --density-test`. Look at the 192 dpi solid and
+   1-on/1-off bars with a loupe.
+2. The Windows test page, a mixed text and graphics page, and TrueType substitution (Courier New,
+   Consolas, Lucida Console).
+3. Reprint the E4419B test record with "Fit to printable area" and compare it with the October scan.

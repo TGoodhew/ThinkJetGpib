@@ -17,6 +17,7 @@ namespace ThinkJetGpib;
 ///   --print-file FILE         send a file to the printer, bypassing Windows (a job captured
 ///                             from the driver is translated first)
 ///   --translate IN OUT        write the printer commands for a captured job to a file
+///   --density-test            print a page comparing 96 and 192 dpi graphics (bench check)
 ///   --export-driver DIR       write the driver files (INF, GPD, font DLL) to a folder
 /// </summary>
 internal static class Program
@@ -37,6 +38,7 @@ internal static class Program
             if (Value(args, "--print-file") is string file) return PrintFile(file);
             if (Values(args, "--translate", 2) is [string inPath, string outPath]) return Translate(inPath, outPath);
             if (Value(args, "--export-driver") is string dir) return ExportDriver(dir);
+            if (Has(args, "--density-test")) return Print(new MemoryStream(DensityTest.Build()));
             if (Has(args, "--check")) return Check();
             if (Has(args, "--help") || Has(args, "-h") || Has(args, "/?")) return Usage();
 
@@ -87,10 +89,16 @@ internal static class Program
 
     private static int PrintFile(string path)
     {
+        using FileStream file = File.OpenRead(path);
+        return Print(file);
+    }
+
+    /// <summary>Sends a job to the printer; a job captured from the driver is translated first.</summary>
+    private static int Print(Stream job)
+    {
         Log.EchoToConsole = true;
         var config = BridgeConfig.Load(BridgeConfig.DefaultPath);
-        using FileStream file = File.OpenRead(path);
-        using Stream input = PrintJob.Open(file, config, out bool translated);
+        using Stream input = PrintJob.Open(job, config, out bool translated);
         long bytes = JobPump.Pump(input, () => new VisaPrinterSink(config.Resource, config.TimeoutMs), config.ChunkBytes);
         Console.WriteLine($"Sent {bytes:N0} bytes to {config.Resource}{(translated ? " (translated from a driver job)" : "")}.");
         return 0;
@@ -129,6 +137,7 @@ internal static class Program
             ThinkJetGpib.exe --print-file FILE       send FILE to the printer (driver jobs are translated)
             ThinkJetGpib.exe --translate IN OUT      write the printer commands for a captured driver job
             ThinkJetGpib.exe --export-driver DIR     write the driver files (INF, GPD, font DLL) to DIR
+            ThinkJetGpib.exe --density-test          print the 96 vs 192 dpi graphics comparison page
             """);
         return 0;
     }

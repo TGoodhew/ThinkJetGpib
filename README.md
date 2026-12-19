@@ -151,6 +151,8 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 | Test the bus without Windows printing | Stop the service, then run `ThinkJetGpib.exe --print-file job.prn` (raw bytes straight to the printer) or `ThinkJetGpib.exe --console` (the bridge in a window, logging to the console). |
 | See exactly what Windows sends | Set `CaptureDir=` in `bridge.ini` and restart the service; each job is saved as it arrives. `ThinkJetGpib.exe --translate job.prn out.prn` writes the ThinkJet commands the bridge makes from it, and `--print-file job.prn` prints it. |
 | Graphics print slowly | Set `HighDensityGraphics=false` in `bridge.ini`. Graphics then print at 96 dpi across the line, which is faster. |
+| Text or tables are cut off at the left and right edges | The print line is 6.67 in, so Windows reports about 0.92 in margins on Letter. Print wide documents with the app's "Fit to printable area" or "Shrink oversized pages" option (Acrobat, Edge, Chrome). |
+| Compare 96 and 192 dpi graphics on paper | Stop the service, then run `ThinkJetGpib.exe --density-test`. It prints solid, 1-on/1-off, 2-on/2-off and single-dot bars at both densities. |
 
 ## Build
 
