@@ -1,0 +1,103 @@
+<#
+  Runs inside Windows Sandbox, started by packaging\Invoke-SandboxTest.ps1, as SYSTEM.
+  C:\Installer holds Setup and this script (read-only); C:\Results is written back to the host.
+
+  1. Without NI-VISA, Setup must stop and install nothing.
+  2. With a stand-in visa32.dll (a renamed 32-bit Windows DLL: it loads, but has no VISA functions, so
+     opening the printer only warns), a silent install must set up the driver, port, printer, service
+     and certificate.
+  3. Running Setup again with another address must upgrade in place.
+  4. Uninstalling must leave nothing behind.
+  Writes C:\Results\summary.txt (one PASS/FAIL line per check), then shuts the sandbox down.
+#>
+$ErrorActionPreference = 'Continue'
+$results = 'C:\Results'
+Start-Transcript -Path "$results\transcript.txt" -Force | Out-Null
+$checks = New-Object System.Collections.Generic.List[string]
+$failed = 0
+function Check([string] $name, [bool] $ok, [string] $detail = '') {
+    $line = '{0}  {1}{2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $(if ($detail) { "  ($detail)" } else { '' })
+    $script:checks.Add($line); Write-Host $line
+    if (-not $ok) { $script:failed++ }
+}
+function Run-Setup([string] $arguments, [string] $log) {
+    $p = Start-Process -FilePath $setup -ArgumentList "$arguments /LOG=`"$results\$log`"" -Wait -PassThru
+    return $p.ExitCode
+}
+$setup = (Get-ChildItem C:\Installer -Filter 'ThinkJetGpib-Setup-*.exe' | Select-Object -First 1).FullName
+$app = "${env:ProgramFiles(x86)}\ThinkJetGpib"
+$data = "$env:ProgramData\ThinkJetGpib"
+$arp = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{13490F82-A56B-4398-9E85-05D39FB89E2C}_is1'
+$silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+
+try {
+    Check 'setup is signed' ((Get-AuthenticodeSignature $setup).Status -eq 'Valid') (Get-AuthenticodeSignature $setup).Status
+
+    # ---- 1. no NI-VISA: setup stops and leaves nothing
+    $code = Run-Setup "$silent /ADDRESS=7 /MERGETASKS=`"!testpage`"" 'setup-novisa.log'
+    Check 'no VISA: setup exits non-zero' ($code -ne 0) "exit $code"
+    Check 'no VISA: nothing installed' (-not (Test-Path $app) -and -not (Test-Path $arp))
+
+    # ---- 2. a stand-in visa32.dll: any 32-bit DLL makes LoadLibrary succeed; viOpen* are missing, so
+    #         opening the resource fails, which setup only warns about.
+    Copy-Item "$env:windir\SysWOW64\version.dll" "$env:windir\SysWOW64\visa32.dll"
+
+    $code = Run-Setup "$silent /ADDRESS=7 /MERGETASKS=`"!testpage`"" 'setup-install.log'
+    Check 'install: exit 0' ($code -eq 0) "exit $code"
+    Check 'install: exe is signed' ((Get-AuthenticodeSignature "$app\ThinkJetGpib.exe").Status -eq 'Valid')
+    Check 'install: Settings > Apps entry' (Test-Path $arp)
+    Check 'install: printer' ([bool](Get-Printer -Name 'HP 2225 ThinkJet' -ErrorAction SilentlyContinue))
+    Check 'install: driver' ([bool](Get-PrinterDriver -Name 'HP 2225 ThinkJet (GPIB)' -ErrorAction SilentlyContinue))
+    Check 'install: port' ([bool](Get-PrinterPort -Name 'ThinkJetGpib_127.0.0.1_9100' -ErrorAction SilentlyContinue))
+    $svc = Get-Service ThinkJetGpib -ErrorAction SilentlyContinue
+    Check 'install: service running' ($svc -and $svc.Status -eq 'Running') "$($svc.Status)"
+    $svcPath = (Get-CimInstance Win32_Service -Filter "Name='ThinkJetGpib'").PathName
+    Check 'install: service runs the installed exe' ($svcPath -like "*$app\ThinkJetGpib.exe*") $svcPath
+    Check 'install: bridge.ini has address 7' ((Get-Content "$data\bridge.ini" -Raw) -match 'Resource=GPIB0::7::INSTR')
+    Check 'install: setup.log written' (Test-Path "$data\setup.log")
+    Check 'install: warning about the resource in setup.log' ((Get-Content "$data\setup.log" -Raw) -match 'Warning: Could not open')
+    Check 'install: no legacy ARP key' (-not (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ThinkJetGpib'))
+    $client = New-Object System.Net.Sockets.TcpClient
+    try { $client.Connect('127.0.0.1', 9100); $listening = $true } catch { $listening = $false } finally { $client.Dispose() }
+    Check 'install: bridge listening on 9100' $listening
+    $certs = @(Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\TrustedPublisher | Where-Object Subject -like '*ThinkJetGpib*')
+    Check 'install: local driver cert trusted (Root + TrustedPublisher)' ($certs.Count -eq 2) "$($certs.Count)"
+    Check 'install: no private key left' (-not (Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -like '*ThinkJetGpib*'))
+
+    # ---- 3. upgrade in place with a new address (the service holds the exe open)
+    $code = Run-Setup "$silent /ADDRESS=8 /MERGETASKS=`"!testpage`"" 'setup-upgrade.log'
+    Check 'upgrade: exit 0' ($code -eq 0) "exit $code"
+    Check 'upgrade: bridge.ini has address 8' ((Get-Content "$data\bridge.ini" -Raw) -match 'Resource=GPIB0::8::INSTR')
+    $svc = Get-Service ThinkJetGpib -ErrorAction SilentlyContinue
+    Check 'upgrade: service running' ($svc -and $svc.Status -eq 'Running') "$($svc.Status)"
+    Check 'upgrade: printer' ([bool](Get-Printer -Name 'HP 2225 ThinkJet' -ErrorAction SilentlyContinue))
+    $certs = @(Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\TrustedPublisher | Where-Object Subject -like '*ThinkJetGpib*')
+    Check 'upgrade: old cert replaced, one pair left' ($certs.Count -eq 2) "$($certs.Count)"
+    $pkgs = @((& pnputil /enum-drivers) | Select-String -Pattern ':\s*tj2225\.inf\s*$')
+    Check 'upgrade: one driver package in the store' ($pkgs.Count -eq 1) "$($pkgs.Count)"
+
+    # ---- 4. uninstall
+    $uninstaller = "$app\unins000.exe"
+    Start-Process $uninstaller -ArgumentList "$silent /LOG=`"$results\uninstall.log`"" -Wait
+    # The uninstaller hands over to a copy of itself in %TEMP%; wait for that to finish too.
+    foreach ($i in 1..120) { if (-not (Test-Path $arp) -and -not (Test-Path $app)) { break }; Start-Sleep -Seconds 1 }
+    Check 'uninstall: Settings > Apps entry gone' (-not (Test-Path $arp))
+    Check 'uninstall: install folder gone' (-not (Test-Path $app))
+    Check 'uninstall: settings folder gone' (-not (Test-Path $data))
+    Check 'uninstall: service gone' (-not (Get-Service ThinkJetGpib -ErrorAction SilentlyContinue))
+    Check 'uninstall: printer gone' (-not (Get-Printer -Name 'HP 2225 ThinkJet' -ErrorAction SilentlyContinue))
+    Check 'uninstall: port gone' (-not (Get-PrinterPort -Name 'ThinkJetGpib_127.0.0.1_9100' -ErrorAction SilentlyContinue))
+    Check 'uninstall: driver gone' (-not (Get-PrinterDriver -Name 'HP 2225 ThinkJet (GPIB)' -ErrorAction SilentlyContinue))
+    $pkgs = @((& pnputil /enum-drivers) | Select-String -Pattern ':\s*tj2225\.inf\s*$')
+    Check 'uninstall: driver store clean' ($pkgs.Count -eq 0) "$($pkgs.Count)"
+    Check 'uninstall: certs gone' (-not (Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\TrustedPublisher | Where-Object Subject -like '*ThinkJetGpib*'))
+}
+catch {
+    Check "test script error: $($_.Exception.Message)" $false
+}
+finally {
+    $checks.Add($(if ($failed) { "RESULT: $failed check(s) FAILED" } else { 'RESULT: all passed' }))
+    $checks | Set-Content "$results\summary.txt"
+    Stop-Transcript | Out-Null
+    shutdown.exe /s /f /t 5
+}

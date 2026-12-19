@@ -5,16 +5,21 @@ using ThinkJetGpib.Setup;
 namespace ThinkJetGpib;
 
 /// <summary>
-/// One exe, four jobs:
-///   ThinkJetGpibSetup.exe [--address N] [--resource R] [--port P] [--test-page|--no-test-page] [--quiet]
-///                                   install (the default)
-///   ThinkJetGpib.exe --uninstall [--quiet]    remove everything
-///   ThinkJetGpib.exe --service                run as the bridge service (the SCM starts it this way)
-///   ThinkJetGpib.exe --console                run the bridge in this window, for debugging
-///   ThinkJetGpib.exe --print-file FILE        send a file straight to the printer, bypassing Windows
+/// ThinkJetGpib.exe is installed by ThinkJetGpib-Setup-&lt;version&gt;.exe (Inno Setup, packaging/), which
+/// runs --configure after copying the files and --unconfigure when uninstalling. The modes:
+///   --configure [--address N | --resource R] [--port P] [--test-page|--no-test-page] [--quiet]
+///                   install the driver, port, printer and bridge service (again: it replaces them)
+///   --unconfigure [--quiet]   remove them, the signing certificate and the settings
+///   --check                   is NI-VISA there? 0 yes, 3 no (Setup asks before installing)
+///   --service                 run as the bridge service (the SCM starts it this way)
+///   --console                 run the bridge in this window, for debugging
+///   --print-file FILE         send a file straight to the printer, bypassing Windows
 /// </summary>
 internal static class Program
 {
+    /// <summary>--check's exit code when NI-VISA is missing.</summary>
+    private const int VisaMissing = 3;
+
     private static int Main(string[] args)
     {
         try
@@ -26,7 +31,7 @@ internal static class Program
             }
             if (Has(args, "--console")) return RunConsole();
             if (Value(args, "--print-file") is string file) return PrintFile(file);
-            if (Has(args, "--help") || Has(args, "-h") || Has(args, "/?")) return Usage();
+            if (Has(args, "--check")) return Check();
 
             var options = new SetupOptions
             {
@@ -37,13 +42,27 @@ internal static class Program
                 Quiet = Has(args, "--quiet"),
             };
             var installer = new Installer(options);
-            return Has(args, "--uninstall") ? installer.Uninstall() : installer.Install();
+            if (Has(args, "--configure")) return installer.Configure();
+            // --uninstall is what the pre-Inno installer registered in Settings > Apps.
+            if (Has(args, "--unconfigure") || Has(args, "--uninstall")) return installer.Unconfigure();
+            return Usage();
         }
         catch (Exception ex)
         {
             Console.Error.WriteLine(ex.Message);
             return 1;
         }
+    }
+
+    private static int Check()
+    {
+        if (Visa.IsAvailable())
+        {
+            Console.WriteLine("NI-VISA found.");
+            return 0;
+        }
+        Console.WriteLine("NI-VISA was not found (visa32.dll).");
+        return VisaMissing;
     }
 
     private static int RunConsole()
@@ -72,10 +91,12 @@ internal static class Program
     private static int Usage()
     {
         Console.WriteLine("""
-            ThinkJetGpibSetup.exe                    install (asks for the GPIB address)
+            Install with ThinkJetGpib-Setup-<version>.exe, and uninstall from Settings > Apps.
+
+            ThinkJetGpib.exe --configure             set up the driver, printer and service again
               --address N | --resource GPIB0::N::INSTR | --port 9100
               --test-page | --no-test-page | --quiet
-            ThinkJetGpib.exe --uninstall [--quiet]   remove the printer, driver, service and certificate
+            ThinkJetGpib.exe --unconfigure [--quiet] remove the printer, driver, service and certificate
             ThinkJetGpib.exe --console               run the bridge in this window (stop the service first)
             ThinkJetGpib.exe --print-file FILE       send FILE's bytes straight to the printer
             """);

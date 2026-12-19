@@ -4,7 +4,7 @@
 ordinary Windows printer, so any app can print to it: Notepad, Word, a browser, a screen capture.
 Jobs go to the printer over the GPIB bus through NI-VISA.
 
-It installs from a single exe, which also uninstalls cleanly from *Settings → Apps*.
+It installs with a signed Setup program, and uninstalls cleanly from *Settings → Apps*.
 
 ```
 App ──► Windows spooler ──► "HP 2225 ThinkJet (GPIB)" driver ──► RAW port 127.0.0.1:9100
@@ -24,8 +24,9 @@ No .NET runtime is needed. The installer is self-contained.
 
 ## Install
 
-1. Download `ThinkJetGpibSetup.exe` from [Releases](../../releases), or [build it](#build).
-2. Run it and accept the UAC prompt.
+1. Download `ThinkJetGpib-Setup-<version>.exe` from [Releases](../../releases), or [build it](#build).
+2. Run it and accept the UAC prompt. Setup stops with a link to NI's downloads if NI-VISA isn't
+   installed.
 3. Enter the printer's GPIB address. Choose whether to print a Windows test page at the end.
 
 Setup then:
@@ -40,12 +41,16 @@ Setup then:
   as LocalSystem, and restarts itself on failure.
 - **Registers an entry in Settings → Apps → Installed apps.**
 
-Running setup again upgrades in place and keeps your settings.
+Running setup again upgrades in place and offers the address already in use.
 
-Unattended install:
+Setup writes what it did to `%ProgramData%\ThinkJetGpib\setup.log`. If it can't set up the
+printer, it says so and shows the end of that log.
+
+Unattended install (exit code 10 means the files were installed but the printer could not be set
+up; see `setup.log`):
 
 ```
-ThinkJetGpibSetup.exe --address 5 --no-test-page --quiet
+ThinkJetGpib-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /ADDRESS=5 /MERGETASKS="!testpage"
 ```
 
 ## Uninstall
@@ -53,7 +58,7 @@ ThinkJetGpibSetup.exe --address 5 --no-test-page --quiet
 Use **Settings → Apps → ThinkJet GPIB Printer (HP 2225) → Uninstall**, or run:
 
 ```
-"C:\Program Files (x86)\ThinkJetGpib\ThinkJetGpib.exe" --uninstall
+"C:\Program Files (x86)\ThinkJetGpib\unins000.exe" /VERYSILENT
 ```
 
 This removes the service, the printer, the port, the driver and every copy of its package in the
@@ -94,11 +99,17 @@ the printer through the NI-VISA C API (`visa32.dll`):
 The process is 32-bit, to match the 32-bit NI-VISA .NET stack this was developed alongside.
 Calling the C API directly means there are no VISA.NET assembly versions to track.
 
-### The installer (`src/ThinkJetGpib/Setup/`)
+### The installer (`packaging/`, `src/ThinkJetGpib/Setup/`)
 
-The bridge and the installer are the same single-file .NET exe. The driver files and the
-PowerShell scripts that do the Windows configuration (`Scripts/install.ps1`, `uninstall.ps1`) are
-embedded in it as resources.
+Setup is built with [Inno Setup](https://jrsoftware.org/isinfo.php) (`packaging/ThinkJetGpib.iss`).
+It copies `ThinkJetGpib.exe` to `Program Files (x86)\ThinkJetGpib`, then runs
+`ThinkJetGpib.exe --configure`, which does the Windows configuration. Uninstalling runs
+`ThinkJetGpib.exe --unconfigure` before removing the files.
+
+The bridge and the configuration code are the same single-file .NET exe. The driver files and the
+PowerShell scripts that do the configuration (`Scripts/install.ps1`, `uninstall.ps1`) are
+embedded in it as resources. `--configure` extracts them next to the exe. To change the address
+or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an elevated prompt.
 
 ## Settings and logs
 
@@ -112,31 +123,43 @@ embedded in it as resources.
 | Symptom | What to check |
 | --- | --- |
 | Job stays "Printing" and nothing comes out | `bridge.log`. The printer is probably off, offline or out of paper, or the GPIB interface is unreachable. The job resumes when the printer is ready. |
-| Setup fails at `pnputil` or `Add-PrinterDriver` | Install the Windows Driver Kit so setup uses Inf2Cat, then run setup again. *Windows protected print mode* blocks all third-party drivers. Setup reports it if it's on. |
+| Setup fails at `pnputil` or `Add-PrinterDriver` | `%ProgramData%\ThinkJetGpib\setup.log` has the details. Install the Windows Driver Kit so setup uses Inf2Cat, then run setup again. *Windows protected print mode* blocks all third-party drivers. Setup reports it if it's on. |
 | A4 pages drift down the paper | The 2225's form feed uses its own form length (11 in by default). Set the printer's form length to A4, or print on Letter. |
 | Test the bus without Windows printing | Stop the service, then run `ThinkJetGpib.exe --print-file job.prn` (raw bytes straight to the printer) or `ThinkJetGpib.exe --console` (the bridge in a window, logging to the console). |
 | See exactly what Windows sends | Temporarily switch the printer to the `FILE:` port and inspect the bytes. |
 
 ## Build
 
-You need the .NET 10 SDK. Building on Windows needs nothing else. On Linux or macOS the project
-sets `EnableWindowsTargeting`.
+You need the .NET 10 SDK and Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
 
 ```powershell
-dotnet test    tests\ThinkJetGpib.Tests
-dotnet publish src\ThinkJetGpib -c Release -o dist
+packaging\Build-Installer.ps1                       # version from the .csproj
+packaging\Build-Installer.ps1 -Version 0.2.0 -SignScript C:\path\to\Sign-Files.ps1
 ```
 
-The output is a single `dist\ThinkJetGpibSetup.exe` of about 10 MB: self-contained, trimmed and
-compressed.
+It runs the tests, publishes `ThinkJetGpib.exe` (self-contained, single file, trimmed), and
+compiles `dist\ThinkJetGpib-Setup-<version>.exe`, about 6 MB.
+
+**Signing.** With `-SignScript`, or `THINKJETGPIB_SIGN_SCRIPT` set, `ThinkJetGpib.exe`, Setup and
+its uninstaller are Authenticode-signed with that script. It is given the file paths, and must sign
+and timestamp them. The signing account and tools stay outside this repository. The build checks
+every signature and fails if one isn't valid. Without a script the build is unsigned, and warns.
+(The driver catalog is a different matter: Setup still builds and signs it on the target PC, as
+described above.)
+
+**Testing the installer.** `packaging\Invoke-SandboxTest.ps1` runs the newest `dist` Setup in a
+throwaway Windows Sandbox (no window, about 3 minutes). It checks that Setup stops without NI-VISA,
+then installs with a stand-in `visa32.dll`, upgrades in place with a new address, and uninstalls,
+checking the driver, port, printer, service and certificates at each step.
 
 ## Project layout
 
 ```
 driver/               TJ2225.gpd (Unidrv minidriver), TJ2225.inf
+packaging/            Inno Setup script, Build-Installer.ps1, Sign-OwnFiles.ps1
 src/ThinkJetGpib/
   Bridge/             VISA P/Invoke, job pump, TCP server, Windows service, config, log
-  Setup/              installer / uninstaller
+  Setup/              --configure / --unconfigure (Windows configuration)
   Scripts/            install.ps1, uninstall.ps1 (embedded in the exe)
   Program.cs          command-line modes
 tests/                unit tests for the job pump and settings (run anywhere, no hardware)
