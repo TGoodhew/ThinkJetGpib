@@ -78,8 +78,15 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
   grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
-  Possible fix: a "black and white" Halftone option with a flat threshold pattern
-  (`*rcHTPatternID` in TJ2225.DLL), so colours print solid black or not at all.
+  Option, not planned yet (Tony, 2026-12-19): a "Black and white" choice in the GPD's Halftone
+  feature, using a custom pattern (`*rcHTPatternID`, `*HTPatternSize`) held in TJ2225.DLL. If
+  every cell of the pattern has the same threshold, GDI thresholds instead of dithering. With a
+  cutoff around 60-70% grey, coloured and grey text would print solid black and light fills would
+  turn white, but photos and shading would be lost. So it would sit beside the dithered default
+  in Printing Preferences, with the default still to be decided. GDI adjusts colour and gamma
+  first, so the real cutoff needs a bench print of swatches. The heavier alternative is a
+  rendering plug-in (`IPrintOemUni::ImageProcessing`, a C++ COM DLL), which sees the page before
+  halftoning.
 - **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the
   head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
   192 1-on/1-off, which matches 96 solid. A 1200 dpi scan of the same page: along the line the
