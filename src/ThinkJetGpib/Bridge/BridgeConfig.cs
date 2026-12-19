@@ -10,6 +10,10 @@ public sealed class BridgeConfig
     public int Port { get; set; } = 9100;
     public int TimeoutMs { get; set; } = 60000;
     public int ChunkBytes { get; set; } = 1024;
+    /// <summary>Print graphics at 192 dpi across the line (true) or 96 dpi, which is faster.</summary>
+    public bool HighDensityGraphics { get; set; } = true;
+    /// <summary>If set, a copy of every job as received from Windows is saved in this folder.</summary>
+    public string CaptureDir { get; set; } = "";
 
     public static string DataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ThinkJetGpib");
@@ -33,6 +37,8 @@ public sealed class BridgeConfig
                 case "port": config.Port = ParseInt(value, 1, 65535, key); break;
                 case "timeoutms": config.TimeoutMs = ParseInt(value, 1000, 3_600_000, key); break;
                 case "chunkbytes": config.ChunkBytes = ParseInt(value, 16, 1 << 20, key); break;
+                case "highdensitygraphics": config.HighDensityGraphics = ParseBool(value, key); break;
+                case "capturedir": config.CaptureDir = value; break;
             }
         }
         return config;
@@ -55,6 +61,10 @@ public sealed class BridgeConfig
             $"TimeoutMs={TimeoutMs}",
             "# Bytes per GPIB write.",
             $"ChunkBytes={ChunkBytes}",
+            "# Graphics at 192 dpi across the line (true), or 96 dpi (false), which prints faster.",
+            $"HighDensityGraphics={(HighDensityGraphics ? "true" : "false")}",
+            "# Folder to save a copy of every job received from Windows, for troubleshooting. Empty: off.",
+            $"CaptureDir={CaptureDir}",
         });
     }
 
@@ -65,6 +75,13 @@ public sealed class BridgeConfig
         return parts.Length >= 2 && parts[0].StartsWith("GPIB", StringComparison.OrdinalIgnoreCase)
                && int.TryParse(parts[1], out int a) ? a : null;
     }
+
+    private static bool ParseBool(string value, string key) => value.ToLowerInvariant() switch
+    {
+        "true" or "yes" or "1" or "on" => true,
+        "false" or "no" or "0" or "off" => false,
+        _ => throw new FormatException($"bridge.ini: {key}={value} should be true or false."),
+    };
 
     private static int ParseInt(string value, int min, int max, string key)
     {

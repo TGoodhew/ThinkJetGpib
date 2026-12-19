@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Runs anywhere (no VISA, no Windows): compiles the platform-neutral bridge sources directly. -->
+  <!-- Runs anywhere (no VISA, no Windows): compiles the platform-neutral bridge, printer and driver sources directly. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -11,6 +11,12 @@
   <ItemGroup>
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\JobPump.cs" Link="Bridge\JobPump.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\BridgeConfig.cs" Link="Bridge\BridgeConfig.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\LayoutParser.cs" Link="Bridge\LayoutParser.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\PageRenderer.cs" Link="Bridge\PageRenderer.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\PrintJob.cs" Link="Bridge\PrintJob.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\DensityTest.cs" Link="Bridge\DensityTest.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Printer\*.cs" Link="Printer\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\ThinkJetGpib\Driver\*.cs" Link="Driver\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

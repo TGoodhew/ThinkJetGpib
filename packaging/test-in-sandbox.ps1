@@ -48,6 +48,9 @@ try {
     Check 'install: Settings > Apps entry' (Test-Path $arp)
     Check 'install: printer' ([bool](Get-Printer -Name 'HP 2225 ThinkJet' -ErrorAction SilentlyContinue))
     Check 'install: driver' ([bool](Get-PrinterDriver -Name 'HP 2225 ThinkJet (GPIB)' -ErrorAction SilentlyContinue))
+    $files = @((Get-PrinterDriver -Name 'HP 2225 ThinkJet (GPIB)' -ErrorAction SilentlyContinue).DependentFiles)
+    $inSpool = Test-Path "$env:windir\System32\spool\drivers\x64\3\TJ2225.DLL"
+    Check 'install: driver has its font DLL (TJ2225.DLL)' ([bool]($files | Where-Object { $_ -like '*\TJ2225.DLL' }) -or $inSpool) "dependent: $([bool]($files -like '*TJ2225.DLL')), in spool folder: $inSpool"
     Check 'install: port' ([bool](Get-PrinterPort -Name 'ThinkJetGpib_127.0.0.1_9100' -ErrorAction SilentlyContinue))
     $svc = Get-Service ThinkJetGpib -ErrorAction SilentlyContinue
     Check 'install: service running' ($svc -and $svc.Status -eq 'Running') "$($svc.Status)"

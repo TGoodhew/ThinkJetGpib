@@ -29,6 +29,7 @@ function Detail([string] $message) { Write-Host "    $message" }
 $driverDir = Join-Path $InstallDir 'driver'
 $inf       = Join-Path $driverDir 'TJ2225.inf'
 $gpd       = Join-Path $driverDir 'TJ2225.gpd'
+$fontDll   = Join-Path $driverDir 'TJ2225.DLL'
 $cat       = Join-Path $driverDir 'tj2225.cat'
 $portName  = "ThinkJetGpib_127.0.0.1_$Port"
 $state     = [ordered]@{
@@ -38,11 +39,11 @@ $state     = [ordered]@{
 function Save-State { $state | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8 }
 
 # ---- 1. Catalog + signature ------------------------------------------------------------------
-# Stamp DriverVer with the install time so each install's package is unique and newest (and never
-# dated in the future, which Inf2Cat rejects).
+# Stamp DriverVer with the install time, to the second, so each install's package is unique and
+# newest (and never dated in the future, which Inf2Cat rejects). Each field must stay below 65536.
 $now = Get-Date
-$driverVer = 'DriverVer={0},1.0.{1}.{2}' -f $now.ToString('MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture),
-    $now.ToString('yyMM'), $now.ToString('ddHH')
+$driverVer = 'DriverVer={0},1.{1}.{2}.{3}' -f $now.ToString('MM/dd/yyyy', [Globalization.CultureInfo]::InvariantCulture),
+    $now.ToString('yyMM'), $now.ToString('ddHH'), $now.ToString('mmss')
 (Get-Content $inf) -replace '^DriverVer=.*$', $driverVer | Set-Content $inf -Encoding ASCII
 Detail $driverVer
 
@@ -56,7 +57,7 @@ if ($inf2cat) {
     if ($LASTEXITCODE -ne 0) { throw "Inf2Cat failed (exit code $LASTEXITCODE)." }
 } else {
     Detail 'Inf2Cat (WDK) not found; using New-FileCatalog'
-    New-FileCatalog -Path @($inf, $gpd) -CatalogFilePath $cat -CatalogVersion 2.0 | Out-Null
+    New-FileCatalog -Path @($inf, $gpd, $fontDll) -CatalogFilePath $cat -CatalogVersion 2.0 | Out-Null
 }
 
 Step 'Signing the catalog with a certificate created on this PC'

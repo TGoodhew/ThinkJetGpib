@@ -2,15 +2,17 @@
 
 **A Windows printer driver for the HP 2225 ThinkJet on GPIB.** The ThinkJet shows up as an
 ordinary Windows printer, so any app can print to it: Notepad, Word, a browser, a screen capture.
-Jobs go to the printer over the GPIB bus through NI-VISA.
+Text set in the printer's own fonts prints in them, and everything else prints as graphics. Jobs
+go to the printer over the GPIB bus through NI-VISA.
 
 It installs with a signed Setup program, and uninstalls cleanly from *Settings → Apps*.
 
 ```
 App ──► Windows spooler ──► "HP 2225 ThinkJet (GPIB)" driver ──► RAW port 127.0.0.1:9100
-                            (Unidrv + TJ2225.gpd, 96 dpi raster)          │
-                                                                          ▼
+                         (Unidrv + TJ2225.gpd + TJ2225.DLL fonts:         │
+                          text, positions and graphics for each page)     ▼
                        HP 2225 ◄── GPIB0::5::INSTR ◄── NI-VISA ◄── ThinkJet GPIB Print Bridge (service)
+                                                                   lays each page out in ThinkJet commands
 ```
 
 ## Requirements
@@ -31,10 +33,11 @@ No .NET runtime is needed. The installer is self-contained.
 
 Setup then:
 
-- **Builds and signs the driver catalog on your PC.** It uses the WDK's Inf2Cat if that's
-  installed, otherwise `New-FileCatalog`. It signs with a certificate it creates on the spot.
-  Only the public certificate is trusted (LocalMachine *Root* and *TrustedPublisher*). The private
-  key is deleted right after signing, so the certificate can't sign anything else.
+- **Generates the driver's font file (TJ2225.DLL)**, then **builds and signs the driver catalog
+  on your PC.** It uses the WDK's Inf2Cat if that's installed, otherwise `New-FileCatalog`. It
+  signs with a certificate it creates on the spot. Only the public certificate is trusted
+  (LocalMachine *Root* and *TrustedPublisher*). The private key is deleted right after signing,
+  so the certificate can't sign anything else.
 - **Installs the driver**, a Standard TCP/IP RAW port to `127.0.0.1:9100`, and a printer named
   **HP 2225 ThinkJet**.
 - **Installs and starts the *ThinkJet GPIB Print Bridge* service.** It starts automatically, runs
@@ -69,26 +72,46 @@ driver store, the signing certificate, the settings, and the install folder.
 ### The driver (`driver/`)
 
 `TJ2225.gpd` is a **Unidrv minidriver**, a text description of the printer for Windows' built-in
-universal printer driver. It's raster-only. Unidrv renders every page, text included, to a 1-bit
-bitmap 640 dots wide (8 in) at 96 × 96 dpi. The driver sends it with the ThinkJet's raster
-commands:
+universal printer driver. It gives Windows four **printer fonts**, one per ThinkJet pitch:
 
-| Bytes | Meaning |
-| --- | --- |
-| `ESC * r A` | start raster graphics |
-| `ESC * b <n> W <n bytes>` | one dot row, MSB = leftmost dot; the paper advances one row |
-| `ESC * r B` | end raster graphics |
-| `FF` | eject the page |
+| Font | Pitch | Characters per line |
+| --- | --- | --- |
+| ThinkJet 12cpi | normal | 80 |
+| ThinkJet 21.3cpi | compressed | 142 |
+| ThinkJet 6cpi | expanded | 40 |
+| ThinkJet 10.7cpi | expanded-compressed | 71 |
 
-Every row is sent, blank rows included. The driver never has to move the print head or the paper,
-which the ThinkJet's raster mode has no command for. `TJ2225.inf` is a package-aware INF that
-depends on the inbox Unidrv core driver.
+All four can be bold and underlined. Windows lists them as 9 pt fonts; single-spaced, they print
+at the printer's 6 lines per inch. Courier New, Consolas and Lucida Console print in ThinkJet
+12cpi. Everything else (other fonts, pictures, lines) is rendered to a 1-bit bitmap at 192 × 192
+dpi. The bridge merges each pair of rows, so it prints on the ThinkJet's high-density grid of
+192 dpi across by 96 dpi down. Windows sees square pixels, because many applications size
+pictures by the horizontal resolution alone and would stretch them on a 192 × 96 dpi printer.
+The print line is 1280 dots (6.67 in) wide.
+
+The fonts' metrics (UFM files) and the Unicode to Roman-8 table (GTT) are in `TJ2225.DLL`, a
+resource-only DLL that the installer generates (`src/ThinkJetGpib/Driver/`), so the project needs
+no C toolchain. `TJ2225.inf` is a package-aware INF that depends on the inbox Unidrv core driver.
+
+The ThinkJet can only feed paper forward, and it has no command that moves the head across the
+line, so the driver doesn't talk to it directly. For each page it sends absolute positions, text
+and graphics rows in a small PCL-style language (described at the top of `TJ2225.gpd`), and the
+bridge turns that into ThinkJet commands.
 
 ### The bridge (`src/ThinkJetGpib/Bridge/`)
 
 A small Windows service listens on **loopback only** (`127.0.0.1:9100`). It forwards each job to
 the printer through the NI-VISA C API (`visa32.dll`):
 
+- **Page layout.** Jobs from the driver start with a signature. The bridge collects each page and
+  prints it top to bottom (`LayoutParser.cs`, `PageRenderer.cs`):
+  - down the page with line feeds and empty graphics rows (`ESC*b0W`, 1/96 in each);
+  - across the line, from a carriage return, with spaces in a mix of pitches. A space advances
+    exactly one character in every pitch, so this reaches any position to within half a dot;
+  - text before the graphics that overlap it, since graphics sent after text print over it,
+    starting at the top of the text's 12-row cell.
+
+  Any other job, such as a file sent with `--print-file`, goes to the printer unchanged.
 - **Chunks.** It writes 1 KB at a time, with EOI asserted only on the job's last byte.
 - **Printer not ready.** If the printer is out of paper or offline, or the GPIB interface is
   unreachable, the job is **held, not failed**. The bridge retries every 3 s from the exact byte
@@ -115,7 +138,7 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 
 | File | Purpose |
 | --- | --- |
-| `%ProgramData%\ThinkJetGpib\bridge.ini` | VISA resource, TCP port, I/O timeout, chunk size. Restart the service after editing. |
+| `%ProgramData%\ThinkJetGpib\bridge.ini` | VISA resource, TCP port, I/O timeout, chunk size, graphics density (`HighDensityGraphics`), and a folder to save a copy of every job in (`CaptureDir`). Restart the service after editing. |
 | `%ProgramData%\ThinkJetGpib\bridge.log` | One line per job, plus waits and errors. Rolls over at 1 MB. |
 
 ## Troubleshooting
@@ -126,7 +149,10 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 | Setup fails at `pnputil` or `Add-PrinterDriver` | `%ProgramData%\ThinkJetGpib\setup.log` has the details. Install the Windows Driver Kit so setup uses Inf2Cat, then run setup again. *Windows protected print mode* blocks all third-party drivers. Setup reports it if it's on. |
 | A4 pages drift down the paper | The 2225's form feed uses its own form length (11 in by default). Set the printer's form length to A4, or print on Letter. |
 | Test the bus without Windows printing | Stop the service, then run `ThinkJetGpib.exe --print-file job.prn` (raw bytes straight to the printer) or `ThinkJetGpib.exe --console` (the bridge in a window, logging to the console). |
-| See exactly what Windows sends | Temporarily switch the printer to the `FILE:` port and inspect the bytes. |
+| See exactly what Windows sends | Set `CaptureDir=` in `bridge.ini` and restart the service; each job is saved as it arrives. `ThinkJetGpib.exe --translate job.prn out.prn` writes the ThinkJet commands the bridge makes from it, and `--print-file job.prn` prints it. |
+| Graphics print slowly | Set `HighDensityGraphics=false` in `bridge.ini`. Graphics then print at 96 dpi across the line, which is faster. |
+| Text or tables are cut off at the left and right edges | The print line is 6.67 in, so Windows reports about 0.92 in margins on Letter. Print wide documents with the app's "Fit to printable area" or "Shrink oversized pages" option (Acrobat, Edge, Chrome). |
+| Compare 96 and 192 dpi graphics on paper | Stop the service, then run `ThinkJetGpib.exe --density-test`. It prints solid, 1-on/1-off, 2-on/2-off and single-dot bars at both densities. |
 
 ## Build
 
@@ -158,11 +184,14 @@ checking the driver, port, printer, service and certificates at each step.
 driver/               TJ2225.gpd (Unidrv minidriver), TJ2225.inf
 packaging/            Inno Setup script, Build-Installer.ps1, Sign-OwnFiles.ps1
 src/ThinkJetGpib/
-  Bridge/             VISA P/Invoke, job pump, TCP server, Windows service, config, log
+  Bridge/             VISA P/Invoke, job pump, page layout, TCP server, Windows service, config, log
+  Driver/             font metrics (UFM, GTT) and the resource DLL that holds them
+  Printer/            the ThinkJet's pitches, commands and Roman-8 character set
   Setup/              --configure / --unconfigure (Windows configuration)
   Scripts/            install.ps1, uninstall.ps1 (embedded in the exe)
   Program.cs          command-line modes
-tests/                unit tests for the job pump and settings (run anywhere, no hardware)
+tests/                unit tests: job pump, settings, page layout (checked against a model of the
+                      printer), font files (run anywhere, no hardware)
 ```
 
 ## Notes
@@ -170,8 +199,10 @@ tests/                unit tests for the job pump and settings (run anywhere, no
 - Microsoft's direction for new printers is the IPP class driver plus Print Support Apps. A
   GPD/Unidrv driver like this one still installs and works locally. It just isn't distributed
   through Windows Update.
-- There are no device fonts. Everything prints as 96 dpi graphics, which is slower than the
-  ThinkJet's native text mode but works with any app and any font.
+- The printer's fonts only print across the paper, so landscape pages print entirely as graphics.
+- Characters that the printer's Roman-8 set lacks print as the closest one it has (curly quotes
+  as straight ones, for example) or as `?`. Text set in a TrueType font prints exactly as on
+  screen, as graphics.
 
 ## License
 
