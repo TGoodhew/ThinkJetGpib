@@ -1,5 +1,5 @@
 <#
-  install.ps1 - run by ThinkJetGpibSetup.exe (elevated, 64-bit Windows PowerShell).
+  install.ps1 - run by ThinkJetGpib.exe --configure (elevated, 64-bit Windows PowerShell).
 
   1. Builds the driver catalog and signs it with a certificate made on this PC. Only the public
      certificate is trusted (Root + TrustedPublisher); the private key is deleted right after
@@ -68,14 +68,20 @@ $state.CertThumbprint = $cert.Thumbprint
 Save-State
 Detail "Certificate $($cert.Thumbprint)"
 
-$publicCer = Join-Path $env:TEMP "ThinkJetGpib-$($cert.Thumbprint).cer"
+# Through X509Store rather than Import-Certificate: a clean Windows has no LocalMachine
+# TrustedPublisher store yet, and Import-Certificate won't create one (it reports "Access is
+# denied"). Opening the store ReadWrite creates it. Only the public part (RawData) is added.
+function Add-ToMachineStore([string] $storeName) {
+    $store = New-Object System.Security.Cryptography.X509Certificates.X509Store($storeName, 'LocalMachine')
+    $store.Open('ReadWrite')
+    try { $store.Add([System.Security.Cryptography.X509Certificates.X509Certificate2]::new($cert.RawData)) }
+    finally { $store.Close() }
+}
 try {
-    Export-Certificate -Cert $cert -FilePath $publicCer | Out-Null
-    Import-Certificate -FilePath $publicCer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-    Import-Certificate -FilePath $publicCer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+    Add-ToMachineStore 'Root'
+    Add-ToMachineStore 'TrustedPublisher'
     $signature = Set-AuthenticodeSignature -FilePath $cat -Certificate $cert -HashAlgorithm SHA256
 } finally {
-    Remove-Item $publicCer -ErrorAction SilentlyContinue
     # Whatever happened above, the private key must not outlive this step.
     Remove-Item "Cert:\LocalMachine\My\$($cert.Thumbprint)" -DeleteKey
 }
@@ -109,8 +115,23 @@ catch {
 # ---- 3. Port + printer --------------------------------------------------------------------------
 Step "Creating printer port $portName (RAW, 127.0.0.1:$Port)"
 if (Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue) { Remove-Printer -Name $PrinterName }
-if (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue) { Remove-PrinterPort -Name $portName }
-Add-PrinterPort -Name $portName -PrinterHostAddress '127.0.0.1' -PortNumber $Port
+# A port left behind by an earlier install: the spooler can take a moment to release it. Its name
+# says it is 127.0.0.1:$Port, so if it won't go, it is used as it is.
+$keepPort = $false
+if (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue) {
+    foreach ($attempt in 1..3) {
+        try { Remove-PrinterPort -Name $portName -ErrorAction Stop; break }
+        catch { if ($attempt -lt 3) { Start-Sleep -Seconds 2 } }
+    }
+    # Remove-PrinterPort can fail where WMI doesn't (see uninstall.ps1).
+    $wmiPort = Get-CimInstance Win32_TCPIPPrinterPort -ErrorAction SilentlyContinue | Where-Object Name -eq $portName
+    if ($wmiPort) { Remove-CimInstance $wmiPort -ErrorAction SilentlyContinue }
+    if (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue) {
+        $keepPort = $true
+        Detail "Using the existing port (the spooler won't release it)"
+    }
+}
+if (-not $keepPort) { Add-PrinterPort -Name $portName -PrinterHostAddress '127.0.0.1' -PortNumber $Port }
 
 Step "Creating printer '$PrinterName'"
 Add-Printer -Name $PrinterName -DriverName $DriverName -PortName $portName

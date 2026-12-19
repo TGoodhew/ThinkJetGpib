@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    ThinkJetGpib: installer, uninstaller and print bridge service in one exe.
+    ThinkJetGpib.exe: the print bridge service, and the Windows configuration (driver, port,
+    printer, service) that the Inno Setup installer in packaging/ runs it to do.
 
     32-bit (win-x86) to match the 32-bit NI-VISA stack GPIB-MCP uses; it calls visa32.dll directly,
     so there is no VISA.NET reference. Published self-contained and single-file, so the target PC
     needs only NI-VISA, not a .NET runtime.
 
-      dotnet publish src\ThinkJetGpib -c Release -o dist
+      packaging\Build-Installer.ps1      (publishes this, then builds ThinkJetGpib-Setup-<version>.exe)
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -17,15 +18,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <AssemblyName>ThinkJetGpibSetup</AssemblyName>
+    <AssemblyName>ThinkJetGpib</AssemblyName>
     <RootNamespace>ThinkJetGpib</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
+    <Version>0.1.0</Version>
     <Product>ThinkJetGpib</Product>
     <Authors>Tony Goodhew</Authors>
     <Copyright>Copyright (c) 2026 Tony Goodhew. MIT License.</Copyright>
     <RepositoryUrl>https://github.com/TGoodhew/ThinkJetGpib</RepositoryUrl>
-    <Description>HP 2225 ThinkJet GPIB printer driver installer and print bridge</Description>
+    <Description>HP 2225 ThinkJet GPIB print bridge</Description>
 
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
@@ -39,7 +40,7 @@
     <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
   </ItemGroup>
 
-  <!-- The installer's payload: extracted to Program Files at install time. -->
+  <!-- The driver and the configuration scripts, which the configure mode extracts next to the exe. -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\driver\TJ2225.inf" LogicalName="payload/driver/TJ2225.inf" />
     <EmbeddedResource Include="..\..\driver\TJ2225.gpd" LogicalName="payload/driver/TJ2225.gpd" />

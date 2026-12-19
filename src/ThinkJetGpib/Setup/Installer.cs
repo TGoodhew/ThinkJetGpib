@@ -8,26 +8,26 @@ using ThinkJetGpib.Bridge;
 namespace ThinkJetGpib.Setup;
 
 /// <summary>
-/// Install and uninstall. The exe carries the driver files and the two PowerShell scripts as
-/// embedded resources; it copies itself to Program Files as ThinkJetGpib.exe (which is also the
-/// service binary), extracts the payload next to it, and runs the scripts in 64-bit PowerShell.
+/// Configures Windows for the printer, and removes that again. Inno Setup (packaging/ThinkJetGpib.iss)
+/// installs this exe and runs --configure, then --unconfigure when uninstalling. The exe carries the
+/// driver files and the two PowerShell scripts as embedded resources: it extracts them next to itself
+/// and runs them in 64-bit PowerShell. It is also the service binary.
 /// </summary>
 public sealed class Installer(SetupOptions options)
 {
     public const string ProductName = "ThinkJet GPIB Printer (HP 2225)";
-    private const string ArpKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThinkJetGpib";
-    private const string InstalledExeName = "ThinkJetGpib.exe";
+    /// <summary>Settings > Apps entry the pre-Inno installer (1.0.0 and earlier builds) wrote itself.</summary>
+    private const string LegacyArpKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThinkJetGpib";
 
-    private static string InstallDir =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ThinkJetGpib");
-    private static string InstalledExe => Path.Combine(InstallDir, InstalledExeName);
+    private static string InstalledExe => Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the program's own exe.");
+    private static string InstallDir => Path.GetDirectoryName(InstalledExe)!;
     private static string StateFile => Path.Combine(BridgeConfig.DataDir, "install-state.json");
     private static string Version =>
-        typeof(Installer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "1.0.0";
+        typeof(Installer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "0.0.0";
 
-    public int Install()
+    public int Configure()
     {
-        Banner($"{ProductName} setup {Version}");
+        Banner($"{ProductName} {Version}: configuring Windows");
 
         if (RuntimeInformation.OSArchitecture != Architecture.X64)
             return Fail($"This driver is for 64-bit (x64) Windows; this PC is {RuntimeInformation.OSArchitecture}.");
@@ -49,46 +49,41 @@ public sealed class Installer(SetupOptions options)
         {
             if (File.Exists(StateFile) || ServiceExists())
             {
-                Banner("Removing the previous installation");
+                Banner("Removing the previous configuration");
                 RunUninstallScript();
             }
+            RemoveLegacyArpEntry();
 
-            Banner("Copying files");
-            Directory.CreateDirectory(InstallDir);
-            string self = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate setup's own exe.");
-            if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(InstalledExe), StringComparison.OrdinalIgnoreCase))
-                CopyOverInstalledExe(self);
+            Banner("Writing settings");
             ExtractPayload(InstallDir);
             config.Save(BridgeConfig.DefaultPath);
-            Say($"Installed to {InstallDir}");
             Say($"Settings: {BridgeConfig.DefaultPath} ({config.Resource}, port {config.Port})");
 
             Banner("Installing driver, printer and service");
             RunScript(Path.Combine(InstallDir, "scripts", "install.ps1"),
                 $"-InstallDir {Quote(InstallDir)} -ExePath {Quote(InstalledExe)} -StateFile {Quote(StateFile)} " +
                 $"-Port {config.Port}" + (testPage ? " -TestPage" : ""));
-
-            RegisterUninstall();
         }
         catch (Exception ex)
         {
             return Fail(ex.Message + Environment.NewLine +
-                        "Fix the cause and run setup again (it cleans up the partial install first), " +
-                        $"or remove it with \"{InstalledExe}\" --uninstall.");
+                        "Fix the cause and run setup again (it cleans up the partial install first).");
         }
 
-        Banner("Setup complete");
+        Banner("Configured");
         Say("Printer:  HP 2225 ThinkJet");
+        Say($"Resource: {config.Resource}");
         Say("Service:  ThinkJet GPIB Print Bridge");
         Say($"Log:      {Log.FilePath}");
-        Say("Uninstall from Settings > Apps > Installed apps.");
         Pause();
         return 0;
     }
 
-    public int Uninstall()
+    /// <summary>Removes what <see cref="Configure"/> set up, and the settings and logs. The install
+    /// folder is the uninstaller's to remove.</summary>
+    public int Unconfigure()
     {
-        Banner($"Uninstalling {ProductName}");
+        Banner($"Removing {ProductName}");
         try
         {
             RunUninstallScript();
@@ -98,31 +93,20 @@ public sealed class Installer(SetupOptions options)
             return Fail(ex.Message);
         }
 
-        try { Registry.LocalMachine.DeleteSubKeyTree(ArpKey, throwOnMissingSubKey: false); } catch (Exception) { }
-        foreach (string file in new[] { BridgeConfig.DefaultPath, Log.FilePath, Path.Combine(BridgeConfig.DataDir, "bridge.1.log") })
+        RemoveLegacyArpEntry();
+        foreach (string file in new[] { BridgeConfig.DefaultPath, Log.FilePath, Path.Combine(BridgeConfig.DataDir, "bridge.1.log"),
+                                        Path.Combine(BridgeConfig.DataDir, "setup.log") })
             try { File.Delete(file); } catch (Exception) { }
         try { Directory.Delete(BridgeConfig.DataDir); } catch (Exception) { }
 
-        Banner("Uninstall complete");
+        Banner("Removed");
         Pause();
-
-        // This exe may be the one in the install folder: remove the folder once this process exits.
-        if (Directory.Exists(InstallDir))
-        {
-            string command = $"Wait-Process -Id {Environment.ProcessId} -ErrorAction SilentlyContinue; " +
-                             $"Remove-Item -LiteralPath '{InstallDir.Replace("'", "''")}' -Recurse -Force";
-            var cleanup = new ProcessStartInfo
-            {
-                FileName = PowerShellPath(),
-                Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{command}\"",
-                WorkingDirectory = Path.GetTempPath(),
-                CreateNoWindow = true,
-                UseShellExecute = false,
-            };
-            UseDefaultModulePath(cleanup);
-            Process.Start(cleanup);
-        }
         return 0;
+    }
+
+    private static void RemoveLegacyArpEntry()
+    {
+        try { Registry.LocalMachine.DeleteSubKeyTree(LegacyArpKey, throwOnMissingSubKey: false); } catch (Exception) { }
     }
 
     /// <summary>Runs uninstall.ps1 from a fresh copy of the payload in %TEMP%, so it neither
@@ -141,50 +125,24 @@ public sealed class Installer(SetupOptions options)
         }
     }
 
-    /// <summary>The service process can outlive "Stopped" by a moment, so wait for anything running
-    /// from the installed exe to exit, then retry the copy briefly.</summary>
-    private static void CopyOverInstalledExe(string source)
-    {
-        foreach (Process p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(InstalledExeName)))
-        {
-            try
-            {
-                if (string.Equals(p.MainModule?.FileName, InstalledExe, StringComparison.OrdinalIgnoreCase))
-                    p.WaitForExit(15000);
-            }
-            catch (Exception) { /* access denied or already gone */ }
-            finally { p.Dispose(); }
-        }
-
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                File.Copy(source, InstalledExe, overwrite: true);
-                return;
-            }
-            catch (IOException) when (attempt < 20)
-            {
-                Thread.Sleep(500);
-            }
-        }
-    }
-
     // ---- Address ---------------------------------------------------------------------------------
 
     private string ChooseResource(string current)
     {
         if (options.Resource is not null) return options.Resource;
         int fallback = BridgeConfig.AddressOf(current) ?? 5;
-        if (options.Address is int a) return $"GPIB0::{a}::INSTR";
-        if (options.Quiet) return $"GPIB0::{fallback}::INSTR";
+        // Keep the board (GPIB1::...) of the current setting; only the address is asked for.
+        string board = BridgeConfig.AddressOf(current) is not null ? current.Split("::")[0] : "GPIB0";
+        if (options.Address is int a)
+            return a is >= 0 and <= 30 ? $"{board}::{a}::INSTR" : throw new ArgumentException($"--address {a} is not a primary address from 0 to 30.");
+        if (options.Quiet) return $"{board}::{fallback}::INSTR";
 
         while (true)
         {
             Console.Write($"GPIB address of the HP 2225 [{fallback}]: ");
             string? text = Console.ReadLine()?.Trim();
-            if (string.IsNullOrEmpty(text)) return $"GPIB0::{fallback}::INSTR";
-            if (int.TryParse(text, out int n) && n is >= 0 and <= 30) return $"GPIB0::{n}::INSTR";
+            if (string.IsNullOrEmpty(text)) return $"{board}::{fallback}::INSTR";
+            if (int.TryParse(text, out int n) && n is >= 0 and <= 30) return $"{board}::{n}::INSTR";
             Console.WriteLine("  Enter a primary address from 0 to 30.");
         }
     }
@@ -199,7 +157,7 @@ public sealed class Installer(SetupOptions options)
         catch (Exception ex)
         {
             Warn($"Could not open {resource}: {ex.Message}");
-            Warn("Setup will continue; jobs will fail until the GPIB-ENET/1000 and printer are reachable.");
+            Warn("Setup carries on. Jobs wait in the queue until the GPIB interface and the printer are reachable.");
         }
     }
 
@@ -259,22 +217,6 @@ public sealed class Installer(SetupOptions options)
             throw new InvalidOperationException($"{Path.GetFileName(script)} failed (exit code {process.ExitCode}); see the messages above.");
     }
 
-    private void RegisterUninstall()
-    {
-        using RegistryKey key = Registry.LocalMachine.CreateSubKey(ArpKey);
-        key.SetValue("DisplayName", ProductName);
-        key.SetValue("DisplayVersion", Version);
-        key.SetValue("Publisher", "ThinkJetGpib");
-        key.SetValue("InstallLocation", InstallDir);
-        key.SetValue("DisplayIcon", InstalledExe);
-        key.SetValue("UninstallString", $"\"{InstalledExe}\" --uninstall");
-        key.SetValue("QuietUninstallString", $"\"{InstalledExe}\" --uninstall --quiet");
-        key.SetValue("NoModify", 1, RegistryValueKind.DWord);
-        key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-        long kb = new DirectoryInfo(InstallDir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) / 1024;
-        key.SetValue("EstimatedSize", (int)kb, RegistryValueKind.DWord);
-    }
-
     private static bool ServiceExists() =>
         ServiceController.GetServices().Any(s => s.ServiceName.Equals(BridgeService.Name, StringComparison.OrdinalIgnoreCase));
 
@@ -312,7 +254,8 @@ public sealed class Installer(SetupOptions options)
     }
 
     private static void Say(string text) => Console.WriteLine("  " + text);
-    private static void Warn(string text) => WriteColor("  " + text, ConsoleColor.Yellow);
+    // Setup shows lines starting "Warning:" on its last page.
+    private static void Warn(string text) => WriteColor("Warning: " + text, ConsoleColor.Yellow);
 
     private static void WriteColor(string text, ConsoleColor color)
     {
