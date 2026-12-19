@@ -75,7 +75,10 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   top edge, with top of form set with the perforation just above the pinch rollers (Tony's
   loading, and the Reference Manual's normal setting, p. 1-16). The 10.5 in frame ran off the
   bottom. So the GPD now has PrintableOrigin (185, 132) and a 10.0 in printable height on Letter.
-  The vertical origin depends on how the paper is loaded: the README says how. The E4419B record
+  The vertical origin depends on how the paper is loaded: the README says how. Rechecked with
+  0.2.2 (same day, ruler): left 24.5 mm, right 22 mm, top 18.5 mm, bottom 8 mm, the whole frame
+  on the sheet. The top came out 1 mm lower than on the first sheet. Watch for it growing over a
+  long job: that would be feed drift, not the origin. The E4419B record
   (2026-12-18) at 100% is cropped exactly as in October; with Acrobat's Page Sizing "Fit" it
   prints whole. Acrobat's command-line print (`/t`) prints at 100%, so a bench print that must
   fit goes through the Print dialog.
