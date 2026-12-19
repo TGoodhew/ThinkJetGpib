@@ -56,6 +56,17 @@ up; see `setup.log`):
 ThinkJetGpib-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /ADDRESS=5 /MERGETASKS="!testpage"
 ```
 
+## Loading paper
+
+The printer can't sense the perforations. Top of form is wherever the paper is when you switch
+the printer on or press the blue button. Use the line feed button to bring a perforation **just
+above the pinch rollers**, then press the blue button (2225A Reference Manual, p. 1-16). The
+driver expects this: the first row prints 0.69 in (17.5 mm) below the perforation.
+
+On Letter, Windows then gets the printable area the printer really has: 6.67 × 10.0 in, with
+margins of 0.97 in on the left, 0.87 in on the right, 0.69 in at the top and 0.31 in at the
+bottom.
+
 ## Uninstall
 
 Use **Settings → Apps → ThinkJet GPIB Printer (HP 2225) → Uninstall**, or run:
@@ -147,11 +158,12 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 | --- | --- |
 | Job stays "Printing" and nothing comes out | `bridge.log`. The printer is probably off, offline or out of paper, or the GPIB interface is unreachable. The job resumes when the printer is ready. |
 | Setup fails at `pnputil` or `Add-PrinterDriver` | `%ProgramData%\ThinkJetGpib\setup.log` has the details. Install the Windows Driver Kit so setup uses Inf2Cat, then run setup again. *Windows protected print mode* blocks all third-party drivers. Setup reports it if it's on. |
+| Pages start too high or too low, or print across the perforation | Set top of form again with the perforation just above the pinch rollers (see [Loading paper](#loading-paper)). |
 | A4 pages drift down the paper | The 2225's form feed uses its own form length (11 in by default). Set the printer's form length to A4, or print on Letter. |
 | Test the bus without Windows printing | Stop the service, then run `ThinkJetGpib.exe --print-file job.prn` (raw bytes straight to the printer) or `ThinkJetGpib.exe --console` (the bridge in a window, logging to the console). |
 | See exactly what Windows sends | Set `CaptureDir=` in `bridge.ini` and restart the service; each job is saved as it arrives. `ThinkJetGpib.exe --translate job.prn out.prn` writes the ThinkJet commands the bridge makes from it, and `--print-file job.prn` prints it. |
 | Graphics print slowly | Set `HighDensityGraphics=false` in `bridge.ini`. Graphics then print at 96 dpi across the line, which is faster. |
-| Text or tables are cut off at the left and right edges | The print line is 6.67 in, so Windows reports about 0.92 in margins on Letter. Print wide documents with the app's "Fit to printable area" or "Shrink oversized pages" option (Acrobat, Edge, Chrome). |
+| Text or tables are cut off at the left and right edges | The print line is 6.67 in, so Windows reports margins of about 0.9 in at each side on Letter. Print wide documents with the app's "Fit to printable area" or "Shrink oversized pages" option (Acrobat, Edge, Chrome). |
 | Compare 96 and 192 dpi graphics on paper | Stop the service, then run `ThinkJetGpib.exe --density-test`. It prints solid, 1-on/1-off, 2-on/2-off and single-dot bars at both densities. |
 
 ## Build
