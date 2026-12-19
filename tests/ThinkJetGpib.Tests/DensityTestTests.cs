@@ -46,4 +46,7 @@ public class DensityTestTests
 
     [Fact]
     public void PageEndsWithAFormFeed() => Assert.EndsWith("\f", Job);
+
+    [Fact]
+    public void PageStartsWithACarriageReturn() => Assert.StartsWith("\r", Job);
 }

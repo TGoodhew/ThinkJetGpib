@@ -28,7 +28,10 @@ public static class DensityTest
     public static byte[] Build()
     {
         var job = new MemoryStream();
-        Text(job, "ThinkJetGpib density test\r\n\r\n");
+        // A carriage return first: the head may be anywhere on the line. A form feed doesn't
+        // return it, so a job that ended without CR left the title starting mid-line (bench,
+        // Dec 2026).
+        Text(job, "\rThinkJetGpib density test\r\n\r\n");
         Section(job, dotsPerLine: 640, "96 x 96 dpi (ESC*r640S)");
         Section(job, dotsPerLine: 1280, "192 x 96 dpi (ESC*r1280S)");
         Text(job, "\f");

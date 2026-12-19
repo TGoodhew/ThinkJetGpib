@@ -28,7 +28,8 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
 - Text prints in one 12-row pass of the head. Capitals fill rows 1-9 of that cell, descenders 10-11,
   and row 0 lines up with the first graphics row sent after the text. Graphics sent after text
   print over it. Text column c starts at graphics dot 8c (bench, Oct 2026).
-- No command moves the head across the line, and paper only feeds forward.
+- No command moves the head across the line, and paper only feeds forward. A form feed doesn't
+  return the head either, so a raw job must start with CR: the last job may have ended mid-line.
 - Serial poll status byte (Reference Manual p. D-5, Table D-3; the page is an OCR'd scan): bit 7
   Self Test Failed, 5 Out of Paper, 3 Buffer Full, 2 Buffer Empty, 0 Carriage Motion Disabled;
   6, 4 and 1 are always 0. Idle is 4. A freshly powered printer polled 0 once, before any data.
@@ -53,20 +54,25 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
 
 ## Print-quality status (December 2026)
 
-- **#1 Clipping, left and right.** The print line is 6.67 in. The geometry is right; documents
-  with margins under about 0.92 in are cropped. Still to do: a frame test to fine-tune
-  PrintableOrigin (the scan suggested the first row lands 0.25-0.3 in low), and a README note on
-  "Fit to printable area".
+- **#1 Clipping, left and right.** The print line is 6.67 in. Documents with margins under about
+  0.92 in are cropped; the README says to use "Fit to printable area". The density-test scan
+  (300 dpi, 2026-12-18) measured the line at 6.670 in, with a 0.99 in left and 0.84 in right
+  margin between the sheet's perforations (8.50 in apart). The GPD's PrintableOrigin assumes
+  0.917 in, so the line prints about 0.07 in (14 units) further right than Windows thinks. Still
+  to do: a frame test, which also checks the top origin (the October scan suggested the first
+  row lands 0.25-0.3 in low).
 - **#2 Coloured and grey content is dithered** into faint dots. Text in printer fonts now prints
   solid, which should fix most of it. Not checked on the bench yet. Light fills and coloured
   TrueType text are still dithered.
-- **#3 192 x 96 dpi.** Done (device-fonts). `--density-test` prints a comparison page. Open
-  question: can the head fire horizontally adjacent dots in one pass at 192 dpi?
+- **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the
+  head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
+  192 1-on/1-off, which matches 96 solid. In 96 dpi mode only, every bar has a pale line near
+  row 8 of 16, perhaps 8-row passes with a paper-advance gap. It matters only with
+  `HighDensityGraphics=false`.
 
 ## Bench checklist for this build
 
-1. Stop the service, then `ThinkJetGpib.exe --density-test`. Look at the 192 dpi solid and
-   1-on/1-off bars with a loupe.
+1. ~~`--density-test`~~ Done 2026-12-18 (see #3 above).
 2. The Windows test page, a mixed text and graphics page, and TrueType substitution (Courier New,
    Consolas, Lucida Console).
 3. Reprint the E4419B test record with "Fit to printable area" and compare it with the October scan.
