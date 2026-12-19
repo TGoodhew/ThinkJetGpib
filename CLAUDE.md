@@ -52,8 +52,9 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   stayed printer text. Underlining on printer text is drawn as a graphics line, not `ESC&dD`.
   Bold is Ctrl-N/Ctrl-O (Reference Manual p. 2-4); on paper it's subtle, about 40% more ink.
 - Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape). The
-  bridge merges each pair of rows onto the printer's 192 x 96 grid. `HighDensityGraphics=false` in
-  bridge.ini prints at 96 x 96 instead.
+  bridge merges each pair of rows onto the printer's 192 x 96 grid. Graphics always print in high
+  density: the 96 x 96 option (`HighDensityGraphics=false`) was removed in 0.2.3 (#8), and an old
+  bridge.ini that still has the key is read without error.
 - The GPD describes each page in a small PCL-style language (header of `TJ2225.gpd`), behind a job
   signature. The bridge (`LayoutParser`, `PageRenderer`) lays it out top to bottom. Jobs without
   the signature pass through unchanged.
@@ -99,13 +100,14 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
   192 1-on/1-off, which matches 96 solid. A 1200 dpi scan of the same page: along the line the
   dots repeat every 6.25 px (exactly 192 dpi) and the 192 solid bar is nearly flat, so the dots
-  merge. In 96 dpi mode only, each 16-row bar prints 15 rows: rows 1-8, one empty row position,
-  then 7 rows. The bar is as tall as at 192 and each raster block advances the paper the same
-  distance, so a row of data is lost, not a feed gap. It isn't a dead nozzle: every bar starts
-  right after a text line, so the head is in the same place for both sections, and the 192 bars
-  print all 16 rows. Still unknown: whether row 9 is dropped, or rows 9-15 move down one and row
-  16 is dropped (a test with a different mark on each row would tell). It matters only with
-  `HighDensityGraphics=false`.
+  merge. In 96 dpi mode only, each 16-row bar showed a pale row after row 8.
+- **#8 96 dpi row.** Row test (bench, 2026-12-19, raw job of 48-row staircases, one step per
+  row, 1200 dpi scan): in low density (`ESC*r640S`) rows 8, 20, 32 and 44 of a raster block,
+  the 9th of every 12-row pass counted from the block's start, print with about a third of the
+  ink and about half a row low. Every other row prints normally and in place, so no data is lost
+  or shifted. 52-byte and 80-byte rows behave the same, so the 1 KB buffer isn't involved. In
+  high density the same rows print normally. So graphics go down in 12-row passes, and the 9th
+  nozzle position misbehaves only at 96 dpi. The bridge no longer offers 96 dpi.
 
 ## Bench checklist for this build
 

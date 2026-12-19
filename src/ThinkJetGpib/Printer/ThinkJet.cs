@@ -44,8 +44,6 @@ public static class ThinkJet
     public const int LineWidth = 1280;
     /// <summary>Dots in one high-density (192 dpi) graphics row.</summary>
     public const int HighDensityDots = 1280;
-    /// <summary>Dots in one low-density (96 dpi) graphics row.</summary>
-    public const int LowDensityDots = 640;
 
     /// <summary>Height of a line of text in dot rows (one pass of the head).</summary>
     public const int CellRows = 12;
@@ -86,7 +84,6 @@ public static class ThinkJet
     public static readonly byte[] UnderlineOff = Ascii("\x1B&d@");
     public static readonly byte[] EndGraphics = Ascii("\x1B*rB");
     public static readonly byte[] HighDensity = Ascii("\x1B*r1280S");
-    public static readonly byte[] LowDensity = Ascii("\x1B*r640S");
 
     /// <summary>ESC * b n W followed by the n bytes of one dot row; the paper then advances one row.</summary>
     public static byte[] DotRowHeader(int bytes) => Ascii($"\x1B*b{bytes}W");

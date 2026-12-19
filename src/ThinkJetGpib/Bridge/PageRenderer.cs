@@ -13,8 +13,10 @@ namespace ThinkJetGpib.Bridge;
 ///   - a line of text is printed at the row where its 12-row cell starts, before any graphics rows
 ///     that overlap it (graphics sent after text print over it, starting at the cell's top row).
 /// One renderer is used per job, since it tracks the printer's mode settings from page to page.
+/// Graphics always print in high density (192 dpi across): in low density the 2225A prints the
+/// 9th row of every 12-row pass faint and low (issue #8).
 /// </summary>
-public sealed class PageRenderer(bool highDensity = true)
+public sealed class PageRenderer
 {
     /// <summary>A character this close (in half-dots) to the head's position is printed there.</summary>
     private const int SnapDistance = 3;
@@ -30,7 +32,7 @@ public sealed class PageRenderer(bool highDensity = true)
     {
         Emit(ThinkJet.Ascii("\x1B&k0G"));          // CR is just CR, LF just LF
         Emit(ThinkJet.Ascii("\x1B&l6D"));          // 6 lines per inch: LF = 16 rows
-        Emit(highDensity ? ThinkJet.HighDensity : ThinkJet.LowDensity);
+        Emit(ThinkJet.HighDensity);                // the printer keeps the last density it was given
         Emit(ThinkJet.SelectPitch(Pitch.Normal));
         Emit(ThinkJet.UnderlineOff);
         Emit(ThinkJet.BoldOff);
@@ -93,7 +95,7 @@ public sealed class PageRenderer(bool highDensity = true)
 
     private void GraphicsRow(byte[] bits)
     {
-        ReadOnlySpan<byte> data = highDensity ? bits : ToLowDensity(bits);
+        ReadOnlySpan<byte> data = bits;
         int length = data.Length;
         while (length > 0 && data[length - 1] == 0) length--;
         Emit(ThinkJet.DotRowHeader(length));
@@ -172,19 +174,6 @@ public sealed class PageRenderer(bool highDensity = true)
         if (pitch == _pitch) return;
         Emit(ThinkJet.SelectPitch(pitch));
         _pitch = pitch;
-    }
-
-    private static byte[] ToLowDensity(byte[] bits)
-    {
-        // Each pair of 192-dpi dots becomes one 96-dpi dot.
-        var low = new byte[bits.Length / 2];
-        for (int dot = 0; dot < ThinkJet.LowDensityDots; dot++)
-        {
-            int a = 2 * dot, b = a + 1;
-            bool on = (bits[a / 8] & (0x80 >> (a % 8))) != 0 || (bits[b / 8] & (0x80 >> (b % 8))) != 0;
-            if (on) low[dot / 8] |= (byte)(0x80 >> (dot % 8));
-        }
-        return low;
     }
 
     private void Emit(byte b) => _out.WriteByte(b);
