@@ -13,12 +13,12 @@ public static class PrintJob
         byte[] head = ReadUpTo(input, LayoutParser.Signature.Length);
         Stream whole = new PrefixedStream(head, input);
         translated = head.AsSpan().SequenceEqual(LayoutParser.Signature);
-        return translated ? new PagedStream(Translate(whole, config.HighDensityGraphics)) : whole;
+        return translated ? new PagedStream(Translate(whole)) : whole;
     }
 
-    private static IEnumerable<byte[]> Translate(Stream job, bool highDensity)
+    private static IEnumerable<byte[]> Translate(Stream job)
     {
-        var renderer = new PageRenderer(highDensity);
+        var renderer = new PageRenderer();
         yield return renderer.JobStart();
         foreach (LayoutPage page in new LayoutParser(job).Pages())
             yield return renderer.Render(page);

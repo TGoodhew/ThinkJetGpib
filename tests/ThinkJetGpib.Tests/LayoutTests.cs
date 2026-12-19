@@ -211,10 +211,10 @@ public class LayoutParserTests
 
 public class PageRendererTests
 {
-    private static ThinkJetModel RenderAndRun(byte[] job, bool highDensity = true)
+    private static ThinkJetModel RenderAndRun(byte[] job, BridgeConfig? config = null)
     {
         var output = new MemoryStream();
-        PrintJob.Open(new MemoryStream(job), new BridgeConfig { HighDensityGraphics = highDensity }, out bool translated).CopyTo(output);
+        PrintJob.Open(new MemoryStream(job), config ?? new BridgeConfig(), out bool translated).CopyTo(output);
         Assert.True(translated);
         return ThinkJetModel.Run(output.ToArray());
     }
@@ -341,12 +341,14 @@ public class PageRendererTests
     }
 
     [Fact]
-    public void LowDensityHalvesTheGraphics()
+    public void GraphicsPrintInHighDensityEvenWithTheOldLowDensitySetting()
     {
+        // HighDensityGraphics=false was removed (issue #8); a bridge.ini that still has it loads.
+        var config = BridgeConfig.Parse(new[] { "HighDensityGraphics=false" });
         var job = new DriverJob().MoveTo(0, 0).Row(new byte[] { 0b1100_0011, 0xFF }).PageEnd().ToArray();
-        var model = RenderAndRun(job, highDensity: false);
-        Assert.Equal(80, model.HighDensityRowBytes);
-        Assert.Equal(new byte[] { 0b1001_1111 }, Assert.Single(model.Pages).Rows[0]);
+        var model = RenderAndRun(job, config);
+        Assert.Equal(160, model.HighDensityRowBytes);
+        Assert.Equal(new byte[] { 0b1100_0011, 0xFF }, Assert.Single(model.Pages).Rows[0]);
     }
 
     [Fact]
