@@ -24,6 +24,36 @@ function Run-Setup([string] $arguments, [string] $log) {
     $p = Start-Process -FilePath $setup -ArgumentList "$arguments /LOG=`"$results\$log`"" -Wait -PassThru
     return $p.ExitCode
 }
+# Prints a small page through the driver to a file, as an application would.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class PrintCheck
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DOCINFO { public int cbSize; public string lpszDocName; public string lpszOutput; public string lpszDatatype; public int fwType; }
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDC(string drv, string dev, string port, IntPtr dm);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int StartDoc(IntPtr dc, ref DOCINFO di);
+    [DllImport("gdi32.dll")] static extern int EndDoc(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int StartPage(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int EndPage(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool PatBlt(IntPtr dc, int x, int y, int w, int h, uint rop);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    public static string ToFile(string printer, string output)
+    {
+        IntPtr dc = CreateDC("WINSPOOL", printer, null, IntPtr.Zero);
+        if (dc == IntPtr.Zero) return "CreateDC failed, error " + Marshal.GetLastWin32Error();
+        try
+        {
+            var di = new DOCINFO { cbSize = Marshal.SizeOf(typeof(DOCINFO)), lpszDocName = "ThinkJetGpib print check", lpszOutput = output };
+            if (StartDoc(dc, ref di) <= 0) return "StartDoc failed, error " + Marshal.GetLastWin32Error();
+            StartPage(dc); PatBlt(dc, 0, 0, 192, 192, 0x00000042); EndPage(dc); EndDoc(dc);
+            return "printed";
+        }
+        finally { DeleteDC(dc); }
+    }
+}
+"@
 $setup = (Get-ChildItem C:\Installer -Filter 'ThinkJetGpib-Setup-*.exe' | Select-Object -First 1).FullName
 $app = "${env:ProgramFiles(x86)}\ThinkJetGpib"
 $data = "$env:ProgramData\ThinkJetGpib"
@@ -51,6 +81,15 @@ try {
     $files = @((Get-PrinterDriver -Name 'HP 2225 ThinkJet (GPIB)' -ErrorAction SilentlyContinue).DependentFiles)
     $inSpool = Test-Path "$env:windir\System32\spool\drivers\x64\3\TJ2225.DLL"
     Check 'install: driver has its font DLL (TJ2225.DLL)' ([bool]($files | Where-Object { $_ -like '*\TJ2225.DLL' }) -or $inSpool) "dependent: $([bool]($files -like '*TJ2225.DLL')), in spool folder: $inSpool"
+    # The sandbox enforces application control: an unsigned TJ2225.DLL makes CreateDC fail (error 4551),
+    # as it would on a PC with Smart App Control, and nothing prints.
+    $spoolDll = "$env:windir\System32\spool\drivers\x64\3\TJ2225.DLL"
+    Check 'install: font DLL is signed' ((Get-AuthenticodeSignature $spoolDll).Status -eq 'Valid') (Get-AuthenticodeSignature $spoolDll).Status
+    $printed = [PrintCheck]::ToFile('HP 2225 ThinkJet', "$results\print-check.prn")
+    # The spooler writes the file after EndDoc returns.
+    foreach ($i in 1..20) { if ((Test-Path "$results\print-check.prn") -and (Get-Item "$results\print-check.prn").Length -gt 0) { break }; Start-Sleep -Seconds 1 }
+    $job = if (Test-Path "$results\print-check.prn") { Get-Content "$results\print-check.prn" -Raw } else { '' }
+    Check 'install: an application can print (to a file)' ($printed -eq 'printed' -and $job -match 'TJLAYOUT') "$printed, $($job.Length) bytes"
     Check 'install: port' ([bool](Get-PrinterPort -Name 'ThinkJetGpib_127.0.0.1_9100' -ErrorAction SilentlyContinue))
     $svc = Get-Service ThinkJetGpib -ErrorAction SilentlyContinue
     Check 'install: service running' ($svc -and $svc.Status -eq 'Running') "$($svc.Status)"

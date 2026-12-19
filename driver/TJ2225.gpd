@@ -248,8 +248,9 @@
 
 *% How Windows dithers in black-and-white mode. "Solid black, no shading"
 *% uses a pattern in TJ2225.DLL (resource type RC_HTPATTERN, ID 1) whose cells
-*% all have the same threshold, so dots are black or white by how dark they
-*% are: coloured and grey text and lines print solid, light fills and shading
+*% all have one threshold but one, so dots are black or white by how dark they
+*% are: greys up to 183 (28% black) print black, lighter ones white, so
+*% coloured and grey text and lines print solid and light fills and shading
 *% print white (src/ThinkJetGpib/Driver/ThresholdPattern.cs).
 *Feature: Halftone
 {
@@ -263,7 +264,7 @@
     {
         *Name: "Solid black, no shading"
         *rcHTPatternID: 1
-        *HTPatternSize: PAIR(4, 4)
+        *HTPatternSize: PAIR(16, 16)
         *HTNumPatterns: 1
     }
     *Option: HT_PATSIZE_SUPERCELL_M

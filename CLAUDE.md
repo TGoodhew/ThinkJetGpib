@@ -51,10 +51,16 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   and over a grey fill, came out of the driver as graphics; "Courier text" inside an outline box
   stayed printer text. Underlining on printer text is drawn as a graphics line, not `ESC&dD`.
   Bold is Ctrl-N/Ctrl-O (Reference Manual p. 2-4); on paper it's subtle, about 40% more ink.
-- Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape). The
-  bridge merges each pair of rows onto the printer's 192 x 96 grid. Graphics always print in high
-  density: the 96 x 96 option (`HighDensityGraphics=false`) was removed in 0.2.3 (#8), and an old
-  bridge.ini that still has the key is read without error.
+- TJ2225.DLL (fonts and the halftone pattern) is generated at build time (`packaging/FontDll`),
+  signed, and carried in the exe's payload. Windows Sandbox enforces application control: with
+  the unsigned DLL that `--configure` used to generate, CreateDC fails with error 4551 and
+  nothing prints (as it would under Smart App Control). The sandbox test now checks a print.
+- Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape):
+  8-bit palette indexes in colour mode (`ESC*t8G`, the default, halftoned by the bridge), or 1 bpp
+  in black and white (`ESC*t1G`). The bridge merges each pair of rows onto the printer's
+  192 x 96 grid. Graphics always print in high density: the 96 x 96 option
+  (`HighDensityGraphics=false`) was removed in 0.2.3 (#8), and an old bridge.ini that still has
+  the key is read without error.
 - The GPD describes each page in a small PCL-style language (header of `TJ2225.gpd`), behind a job
   signature. The bridge (`LayoutParser`, `PageRenderer`) lays it out top to bottom. Jobs without
   the signature pass through unchanged.
@@ -87,8 +93,12 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
   grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
-  Being built (Tony, 2026-12-19): Option 1, a threshold choice in the Halftone feature, and
-  Option 3, an 8-bit grey mode the bridge halftones itself.
+  Built (2026-12-19, branch `halftone`, 0.3.0-halftone.2), not yet checked on the bench: Option
+  1, "Solid black, no shading" in the Halftone feature (black-and-white mode), and Option 3,
+  colour mode (the default), where the bridge halftones 8-bit palette rows itself
+  (`Halftoner.cs`, tuned against print-to-file captures of the test PDF with a scratch preview
+  tool). Known limit: coloured text inside a bitmap (antialiased, e.g. a screenshot) can reach
+  the bridge as light tints and print with gaps; Acrobat's own print path draws text crisp.
   - **Which text gets dithered** (bench, 2026-12-19, test PDFs printed from Acrobat, scanned at
     600 dpi). Text that reaches Windows as text prints solid black whatever its colour, even 20%
     grey: non-embedded Helvetica, and Arial embedded as a simple TrueType font. Text in a font
@@ -114,6 +124,12 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   - **Custom halftone pattern** (WDK headers, `minidrv.h`, `winddi.h`): `RC_HTPATTERN` is
     resource type 264; a pattern is `HTNumPatterns` x (w*h rounded up to 4) bytes, sizes 4 to
     256; each byte is an additive-intensity threshold, 0 = always black, 1-255 the grey levels.
+    But GDI scales a pattern so its largest cell is 255 (Windows Sandbox, grey swatches printed to
+    file in black-and-white mode): a uniform pattern, whatever its value, prints only pure black.
+    16 x 16 with every cell T but one at 255 gives a clean cut: T 16 -> greys up to 212 black,
+    24 -> 197, 32 -> 183, 40 -> 170, 48 -> 158, 56 -> 147, 64 -> 136, 96 -> 100. The driver uses
+    T = 32. The Halftone option is slot 6 of Unidrv's private DEVMODE (UNIDRVEXTRA + 48 + 2 x slot;
+    slot 5 is ColorMode), which is how a script picks it without the UI.
     The rejected alternative is a rendering plug-in (`IPrintOemUni::ImageProcessing`, a C++ COM
     DLL), which sees the page before halftoning.
 - **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the

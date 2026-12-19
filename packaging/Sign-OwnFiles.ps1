@@ -3,7 +3,7 @@
     Signs ThinkJetGpib's own program in a folder with a maintainer's signing script, and checks it is signed.
 
 .DESCRIPTION
-    Only this repository's own binaries are signed: ThinkJetGpib.exe. A file that already carries a valid
+    Only this repository's own binaries are signed: ThinkJetGpib.exe and the driver's TJ2225.DLL. A file that already carries a valid
     signature is not signed again.
 
     The signing script is given the files to sign, and must sign and timestamp them and fail if it cannot. The
@@ -22,8 +22,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $SignScript)) { throw "No signing script at $SignScript." }
 
-$own = @(Get-ChildItem $Directory -File | Where-Object { $_.Name -match '^ThinkJetGpib\.exe$' } | ForEach-Object FullName)
-if (-not $own) { throw "No ThinkJetGpib.exe in $Directory to sign." }
+$own = @(Get-ChildItem $Directory -File | Where-Object { $_.Name -match '^(ThinkJetGpib\.exe|TJ2225\.DLL)$' } | ForEach-Object FullName)
+if (-not $own) { throw "No ThinkJetGpib.exe or TJ2225.DLL in $Directory to sign." }
 
 $toSign = @($own | Where-Object { (Get-AuthenticodeSignature $_).Status -ne 'Valid' })
 if ($toSign) {

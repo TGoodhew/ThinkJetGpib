@@ -276,6 +276,10 @@ public class HalftoneDriverTests
         var pattern = Assert.Single(FontMetrics.Resources(), r => r.Type == ResourceDll.RC_HTPATTERN);
         Assert.Equal(ThresholdPattern.ResourceId, pattern.Id);
         Assert.Equal(ThresholdPattern.Size * ThresholdPattern.Size, pattern.Data.Length);
-        Assert.All(pattern.Data, b => Assert.Equal(ThresholdPattern.Level, b));
+        // One threshold everywhere but one cell at 255: GDI scales a pattern so its largest cell is
+        // 255, so a uniform pattern would print only pure black.
+        Assert.Equal(255, pattern.Data.Max());
+        Assert.Single(pattern.Data, b => b == 255);
+        Assert.Equal(pattern.Data.Length - 1, pattern.Data.Count(b => b == ThresholdPattern.Level));
     }
 }

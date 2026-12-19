@@ -182,9 +182,20 @@ public sealed class Installer(SetupOptions options)
         return root;
     }
 
-    /// <summary>The driver's font DLL is generated rather than shipped (see <see cref="FontMetrics"/>).</summary>
-    private static void WriteFontDll(string driverDir) =>
-        File.WriteAllBytes(Path.Combine(driverDir, FontMetrics.DllName), FontMetrics.BuildResourceDll());
+    /// <summary>The driver's font DLL. A release build carries it in the payload, generated and
+    /// Authenticode-signed at build time (packaging\Build-Installer.ps1): Smart App Control and other
+    /// application control policies block an unsigned DLL, and then nothing prints (CreateDC fails
+    /// with error 4551). A build without one generates it here (see <see cref="FontMetrics"/>).</summary>
+    private static void WriteFontDll(string driverDir)
+    {
+        string path = Path.Combine(driverDir, FontMetrics.DllName);
+        if (typeof(Installer).Assembly.GetManifestResourceInfo("payload/driver/" + FontMetrics.DllName) is not null)
+        {
+            if (!File.Exists(path)) throw new InvalidOperationException($"The payload's {FontMetrics.DllName} was not extracted to {driverDir}.");
+            return;
+        }
+        File.WriteAllBytes(path, FontMetrics.BuildResourceDll());
+    }
 
     /// <summary>Writes the complete driver package (INF, GPD and font DLL) to <paramref name="dir"/>.</summary>
     public static void WriteDriverFiles(string dir)
