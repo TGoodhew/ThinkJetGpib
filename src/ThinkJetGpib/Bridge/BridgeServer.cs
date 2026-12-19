@@ -60,11 +60,13 @@ public sealed class BridgeServer(BridgeConfig config)
         try
         {
             client.ReceiveTimeout = 5 * 60 * 1000;
-            long bytes = JobPump.Pump(client.GetStream(),
+            using Stream received = PrintJob.Capture(client.GetStream(), config.CaptureDir);
+            using Stream job = PrintJob.Open(received, config, out bool translated);
+            long bytes = JobPump.Pump(job,
                 () => new VisaPrinterSink(config.Resource, config.TimeoutMs, Abandon),
                 config.ChunkBytes);
             if (bytes > 0)
-                Log.Info($"Printed job: {bytes:N0} bytes in {timer.Elapsed.TotalSeconds:F1} s.");
+                Log.Info($"Printed {(translated ? "driver" : "raw")} job: {bytes:N0} bytes to the printer in {timer.Elapsed.TotalSeconds:F1} s.");
         }
         catch (Exception ex)
         {
