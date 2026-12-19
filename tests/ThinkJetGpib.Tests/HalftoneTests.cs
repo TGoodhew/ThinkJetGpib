@@ -145,6 +145,28 @@ public class HalftonerTests
     }
 
     [Fact]
+    public void ALightBandStaysShadedRightUpToTheTextOnIt()
+    {
+        // "Black" in 9 pt on a 10% band, as Unidrv sent it (from the halftone test page): the
+        // band is a 4 x 4 tile of single-channel tints. Below the text are 10 rows of band, too
+        // few to count as an area on their own; under the "c" they used to print as a black
+        // checker (the 25% band below, from row 44, is part of the reason). Driver rows 16-32 are
+        // the text, 34-42 the band below it.
+        const int W = 120, H = 67;
+        byte[] crop;
+        using (var s = typeof(HalftonerTests).Assembly.GetManifestResourceStream("ThinkJetGpib.Tests.Data.text-on-10pc-band.bin")!)
+        {
+            crop = new byte[W * H];
+            s.ReadExactly(crop);
+        }
+        var dots = Halftone(W, H, (x, y) => crop[y * W + x]);
+        // The "B" stem is black, the band beside and below the text is lightly shaded.
+        for (int r = 9; r < 16; r++) Assert.True(dots[r][14] && dots[r][15], $"stem, row {r}");
+        Assert.InRange(Coverage(dots, 44, 60, 17, 21), 0.0, 0.2);
+        Assert.InRange(Coverage(dots, 0, W, 17, 21), 0.0, 0.2);
+    }
+
+    [Fact]
     public void WhiteTextOnABlackAreaStaysWhite()
     {
         var dots = Halftone(160, 80, (x, y) => x is 80 or 81 ? White : Black);

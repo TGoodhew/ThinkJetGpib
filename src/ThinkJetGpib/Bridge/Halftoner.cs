@@ -113,6 +113,13 @@ public static class Halftoner
     /// Windows dithers the lightest shades into scattered single-channel tints (pale yellow,
     /// magenta and cyan dots), which would otherwise pass for specks of ink.</summary>
     private const int ThinMaxTone = 235;
+    /// <summary>Shades lighter than this (20% grey) have their dither gaps closed before areas are found.</summary>
+    private const int LightShade = 204;
+    /// <summary>A background at least this light counts as near white (a 10% band is about 230-255
+    /// in Windows' dither), and on it dots darker than <see cref="MarkOnNearWhite"/> that touch
+    /// each other are a mark. Windows' tints of light shades are 225 and lighter, or, where two
+    /// channels coincide, 210-219 but scattered.</summary>
+    private const int NearWhite = 230, MarkOnNearWhite = 215;
 
     /// <summary>Windows' brightening curve before it dithers to the palette: the mean lightness of
     /// a patch of grey g, for g = 0, 8, 16 ... 248, 255 (measured, issue #2). Exact palette greys
@@ -140,13 +147,28 @@ public static class Halftoner
         return new Page(plane, top, height, settings).Dots();
     }
 
+    /// <summary>For diagnosis: what the halftoner decided for each dot of <paramref name="plane"/>,
+    /// from its first row: forced black, forced white, the tone it shades, and the area tone.</summary>
+    internal static (bool[] Black, bool[] White, byte[] Tone, byte[] Area) Inspect(GreyPlane plane)
+    {
+        var page = new Page(plane, 0, plane.Height, HalftoneSettings.Default);
+        return (page.BlackDots, page.WhiteDots, page.ToneOf, page.AreaOf);
+    }
+
     private sealed class Page
     {
+        public bool[] BlackDots => _black;
+        public bool[] WhiteDots => _white;
+        public byte[] ToneOf => _tone;
+        public byte[] AreaOf => _area;
         private readonly int _top, _h, _n;
         private readonly HalftoneSettings _settings;
         private readonly byte[] _idx, _luma;
         private readonly bool[] _black, _white;
         private readonly byte[] _tone;
+        /// <summary>The cell means without the edge rule: what an area looks like from a little
+        /// way off, for telling areas from thin features.</summary>
+        private readonly byte[] _area;
 
         public Page(GreyPlane plane, int top, int height, HalftoneSettings settings)
         {
@@ -157,14 +179,15 @@ public static class Halftoner
             _luma = new byte[_n];
             for (int p = 0; p < _n; p++) _luma[p] = Palette.Luma[_idx[p]];
 
-            _tone = Tones();
+            (_, _area) = Tones(null);
             (_black, _white) = Features();
+            (_tone, _) = Tones(_black);
         }
 
         /// <summary>Which dots print solid black, and which stay white, before any shading.</summary>
         private (bool[] Black, bool[] White) Features()
         {
-            int W = Width, H = _h, N = _n;
+            int N = _n;
             var ink = new byte[N];
             for (int p = 0; p < N; p++) ink[p] = Palette.IsWhite(_idx[p]) ? (byte)0 : (byte)1;
 
@@ -177,25 +200,50 @@ public static class Halftoner
             for (int p = 0; p < N; p++)
                 solid[p] = count[p] >= 5 || (ink[p] != 0 && count[p] >= 2) ? (byte)255 : (byte)0;
 
-            // Areas at least 9 dots across both ways survive an opening; what doesn't is thin. Gaps
-            // of up to 2 dots are closed first, so that a light shade, which Windows dithers into
-            // scattered clusters of dots (each colour channel separately), counts as one area.
+            // Areas at least 9 dots across both ways survive an opening; what doesn't is thin. In
+            // shades lighter than 20% grey, gaps of up to 2 dots are closed first: Windows dithers
+            // them into scattered clusters of tinted dots (each colour channel separately), and they
+            // should count as one area. Darker shades are dithered densely enough without. Shades
+            // lighter than ThinMaxTone (a 5% band) count as paper.
             int r = ThinRadius;
-            byte[] joined = Filter(Filter(ink, 1, 1, 1, 1, max: true), 1, 1, 1, 1, max: false);
-            for (int p = 0; p < N; p++) joined[p] = joined[p] != 0 || solid[p] != 0 ? (byte)255 : (byte)0;
+            // Only light dots (the tints) are joined, so text on a light band is never merged into
+            // it. Whether a shade is light is judged by the lightest cell mean nearby: beside text
+            // on a band, the cells take in the text and look darker than the band.
+            var lightInk = new byte[N];
+            for (int p = 0; p < N; p++) lightInk[p] = ink[p] != 0 && _luma[p] > LightShade ? (byte)1 : (byte)0;
+            byte[] joined = Filter(Filter(lightInk, 1, 1, 1, 1, max: true), 1, 1, 1, 1, max: false);
+            byte[] nearbyArea = Filter(Filter(_area, r, r, 0, 0, max: true), 0, 0, r, r, max: true);
+            for (int p = 0; p < N; p++)
+                joined[p] = (solid[p] != 0 || (joined[p] != 0 && nearbyArea[p] > LightShade)) && _area[p] <= ThinMaxTone ? (byte)255 : (byte)0;
             byte[] large = Filter(Filter(joined, r, r, r, r, max: false), r, r, r, r, max: true);
+            byte[] nearLarge = Filter(large, r, r, r, r, max: true);
             // Lightness with small dark features filled in (closing) and small light ones removed (opening).
             byte[] closed = Filter(Filter(_luma, r, r, r, r, max: true), r, r, r, r, max: false);
             byte[] opened = Filter(Filter(_luma, r, r, r, r, max: false), r, r, r, r, max: true);
+
+            // Dots on a near-white area darker than MarkOnNearWhite that touch another such dot. The
+            // background is judged by its tone (the cell means, with small dark features filled in):
+            // a mid grey dithered with white dots is not near white.
+            byte[] closedTone = Filter(Filter(_area, r, r, r, r, max: true), r, r, r, r, max: false);
+            var faint = new byte[N];
+            for (int p = 0; p < N; p++)
+                faint[p] = large[p] != 0 && closedTone[p] >= NearWhite && _luma[p] <= MarkOnNearWhite ? (byte)1 : (byte)0;
+            byte[] faintCount = BoxSum3(faint);
 
             var black = new byte[N];
             var whiteMark = new byte[N];
             for (int p = 0; p < N; p++)
             {
-                bool thin = solid[p] != 0 && large[p] == 0 && _tone[p] <= ThinMaxTone;
-                bool darkMark = large[p] != 0 && closed[p] - _luma[p] >= Contrast;
+                // A thin feature, unless it is light tints in a light tone beside a shaded area: the
+                // edge of a band, too narrow between text and the band's end to count as an area itself.
+                bool thin = solid[p] != 0 && large[p] == 0 && _area[p] <= ThinMaxTone && !(lightInk[p] != 0 && nearLarge[p] != 0 && _area[p] > LightShade);
+                // On a shaded area, a mark much darker than its surroundings; on a near-white one
+                // (a 10% band), any line of dots darker than 15% grey: Windows brightens grey text
+                // into a dither of 153 and 204.
+                bool darkMark = large[p] != 0 &&
+                                (closed[p] - _luma[p] >= Contrast || (faint[p] != 0 && faintCount[p] >= 2));
                 if (thin || darkMark) black[p] = 255;
-                if (ink[p] == 0 && _luma[p] - opened[p] >= Contrast) whiteMark[p] = 255;
+                if (_luma[p] - opened[p] >= Contrast) whiteMark[p] = 255;
             }
 
             // Two dots of white space beside every thin feature: it keeps text on a band readable,
@@ -216,11 +264,16 @@ public static class Halftoner
 
         /// <summary>The grey each dot stands for, from the mean of its 4 x 4 cell: Windows' palette
         /// dithering repeats every 4 dots both ways, and only mixes entries one step (51) apart in
-        /// each channel. A cell that is all one entry, or that mixes entries further apart (the
-        /// edge of a shape), is the dot's own colour.</summary>
-        private byte[] Tones()
+        /// each channel. Tone: a cell that is all one entry, or that mixes entries further apart (the
+        /// edge of a shape), is the dot's own colour. Area: the cell mean regardless, or the own
+        /// colour where the cell is all one entry; it is what an area looks like from a little way
+        /// off, for telling areas from thin features. Dots in <paramref name="skip"/> (thin features
+        /// already printing solid) are left out of every cell, so the band beside a line of text
+        /// keeps the band's own shade.</summary>
+        private (byte[] Tone, byte[] Area) Tones(bool[]? skip)
         {
             var tone = new byte[_n];
+            var area = new byte[_n];
             var mixed = new bool[_n];
             Array.Fill(mixed, true);
             var means = new byte[3][];
@@ -229,31 +282,39 @@ public static class Halftoner
             {
                 var value = new byte[_n];
                 for (int p = 0; p < _n; p++) value[p] = channels[c][_idx[p]];
-                byte[] lo = Filter(Filter(value, 1, 2, 0, 0, max: false), 0, 0, 1, 2, max: false);
-                byte[] hi = Filter(Filter(value, 1, 2, 0, 0, max: true), 0, 0, 1, 2, max: true);
+                byte[] loSource = value, hiSource = value;
+                if (skip is not null)
+                {
+                    loSource = (byte[])value.Clone();
+                    hiSource = (byte[])value.Clone();
+                    for (int p = 0; p < _n; p++)
+                        if (skip[p]) { loSource[p] = 255; hiSource[p] = 0; }
+                }
+                byte[] lo = Filter(Filter(loSource, 1, 2, 0, 0, max: false), 0, 0, 1, 2, max: false);
+                byte[] hi = Filter(Filter(hiSource, 1, 2, 0, 0, max: true), 0, 0, 1, 2, max: true);
                 for (int p = 0; p < _n; p++)
                     if (hi[p] - lo[p] > 51) mixed[p] = false;
-                means[c] = Channel(channels[c]);
-                if (c == 2)
-                    for (int p = 0; p < _n; p++)
-                    {
-                        // All one entry in every channel: also the dot's own colour.
-                        bool flat = means[0][p] == Palette.R[_idx[p]] && means[1][p] == Palette.G[_idx[p]] && means[2][p] == Palette.B[_idx[p]];
-                        if (flat) mixed[p] = false;
-                    }
+                means[c] = Mean(value, skip);
             }
             for (int p = 0; p < _n; p++)
-                tone[p] = mixed[p]
-                    ? Palette.Lightness(Uncurve[means[0][p]], Uncurve[means[1][p]], Uncurve[means[2][p]])
-                    : _luma[p];
-            return tone;
+            {
+                byte i = _idx[p];
+                // All one entry in every channel: the dot's own colour.
+                bool flat = means[0][p] == Palette.R[i] && means[1][p] == Palette.G[i] && means[2][p] == Palette.B[i];
+                area[p] = flat ? _luma[p] : Palette.Lightness(Uncurve[means[0][p]], Uncurve[means[1][p]], Uncurve[means[2][p]]);
+                tone[p] = mixed[p] && !flat ? area[p] : _luma[p];
+            }
+            return (tone, area);
         }
 
-        /// <summary>The mean of one colour channel over each dot's 4 x 4 cell (x-1..x+2, y-1..y+2).</summary>
-        private byte[] Channel(byte[] channelOf)
+        /// <summary>The mean of <paramref name="value"/> over each dot's 4 x 4 cell (x-1..x+2,
+        /// y-1..y+2), leaving out dots in <paramref name="skip"/>; a cell with nothing left is the
+        /// dot's own value.</summary>
+        private byte[] Mean(byte[] value, bool[]? skip)
         {
             int W = Width, H = _h;
-            var across = new ushort[_n];
+            var sumAcross = new int[_n];
+            var countAcross = new byte[_n];
             for (int y = 0; y < H; y++)
             {
                 int row = y * W;
@@ -263,10 +324,11 @@ public static class Halftoner
                     for (int dx = -1; dx <= 2; dx++)
                     {
                         int xx = x + dx;
-                        if (xx < 0 || xx >= W) continue;
-                        sum += channelOf[_idx[row + xx]]; n++;
+                        if (xx < 0 || xx >= W || (skip is not null && skip[row + xx])) continue;
+                        sum += value[row + xx]; n++;
                     }
-                    across[row + x] = (ushort)(sum * 4 / n); // as if 4 dots
+                    sumAcross[row + x] = sum;
+                    countAcross[row + x] = (byte)n;
                 }
             }
             var mean = new byte[_n];
@@ -278,9 +340,10 @@ public static class Halftoner
                     {
                         int yy = y + dy;
                         if (yy < 0 || yy >= H) continue;
-                        sum += across[yy * W + x]; n++;
+                        sum += sumAcross[yy * W + x]; n += countAcross[yy * W + x];
                     }
-                    mean[y * W + x] = (byte)((sum + n * 2) / (n * 4));
+                    int p = y * W + x;
+                    mean[p] = n == 0 ? value[p] : (byte)((sum + n / 2) / n);
                 }
             return mean;
         }
