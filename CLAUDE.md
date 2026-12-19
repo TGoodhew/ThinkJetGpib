@@ -46,6 +46,11 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   underline. Courier New, Consolas and Lucida Console are substituted with ThinkJet 12cpi
   (`*TTFSEnabled?`). Font metrics are in TJ2225.DLL, which `--configure` generates
   (`src/ThinkJetGpib/Driver/`).
+- Unidrv decides which text goes out as printer text, and it doesn't always substitute. On the
+  mixed page (2026-12-18), Courier New with underline, and the Courier lines beside a black box
+  and over a grey fill, came out of the driver as graphics; "Courier text" inside an outline box
+  stayed printer text. Underlining on printer text is drawn as a graphics line, not `ESC&dD`.
+  Bold is Ctrl-N/Ctrl-O (Reference Manual p. 2-4); on paper it's subtle, about 40% more ink.
 - Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape). The
   bridge merges each pair of rows onto the printer's 192 x 96 grid. `HighDensityGraphics=false` in
   bridge.ini prints at 96 x 96 instead.
@@ -61,9 +66,12 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   0.92 in are cropped; the README says to use "Fit to printable area". The density-test scan
   (300 dpi, 2026-12-18) measured the line at 6.670 in, with a 0.99 in left and 0.84 in right
   margin between the sheet's perforations (8.50 in apart). The GPD's PrintableOrigin assumes
-  0.917 in, so the line prints about 0.07 in (14 units) further right than Windows thinks. Still
-  to do: a frame test, which also checks the top origin (the October scan suggested the first
-  row lands 0.25-0.3 in low).
+  0.917 in, so the line prints about 0.07 in (14 units) further right than Windows thinks. The
+  mixed page's frame (the printable area's full width, scanned at 1200 dpi and corrected for a
+  0.9 degree skew) printed whole and 6.67 in long, 0.96 in from the left perforation and 0.87 in
+  from the right: about 0.045 in (9 units) right of 0.917. Still to do: the top origin (the
+  October scan suggested the first row lands 0.25-0.3 in low), which needs a scan that shows the
+  top tear line.
 - **#2 Coloured and grey content is dithered** into faint dots. Text in printer fonts now prints
   solid, which should fix most of it. Not checked on the bench yet. Light fills and coloured
   TrueType text are still dithered.
@@ -84,6 +92,9 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
 1. ~~`--density-test`~~ Done 2026-12-18 (see #3 above).
 2. ~~The Windows test page~~ Done 2026-12-18: full width, nothing cut off (the title rule ends
    0.88 in from the right perforation, just inside the line), black Segoe UI text solid and
-   legible. Still to do: a mixed text and graphics page, and TrueType substitution (Courier New,
-   Consolas, Lucida Console).
+   legible.
+   ~~Mixed text and graphics, TrueType substitution~~ Done 2026-12-18 (a GDI page, scanned):
+   Courier New, Consolas and Lucida Console print in ThinkJet 12cpi, in column with it; all four
+   pitches print; printer text lines up with the graphics around it. Text over a grey fill is
+   hard to read (#2).
 3. Reprint the E4419B test record with "Fit to printable area" and compare it with the October scan.
