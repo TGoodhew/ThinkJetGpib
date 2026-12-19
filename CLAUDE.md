@@ -82,6 +82,8 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
 ## Bench checklist for this build
 
 1. ~~`--density-test`~~ Done 2026-12-18 (see #3 above).
-2. The Windows test page, a mixed text and graphics page, and TrueType substitution (Courier New,
+2. ~~The Windows test page~~ Done 2026-12-18: full width, nothing cut off (the title rule ends
+   0.88 in from the right perforation, just inside the line), black Segoe UI text solid and
+   legible. Still to do: a mixed text and graphics page, and TrueType substitution (Courier New,
    Consolas, Lucida Console).
 3. Reprint the E4419B test record with "Fit to printable area" and compare it with the October scan.
