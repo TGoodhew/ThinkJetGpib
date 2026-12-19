@@ -71,10 +71,15 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   0.9 degree skew) printed whole and 6.67 in long, 0.96 in from the left perforation and 0.87 in
   from the right: about 0.045 in (9 units) right of 0.917. Still to do: the top origin (the
   October scan suggested the first row lands 0.25-0.3 in low), which needs a scan that shows the
-  top tear line.
-- **#2 Coloured and grey content is dithered** into faint dots. Text in printer fonts now prints
-  solid, which should fix most of it. Not checked on the bench yet. Light fills and coloured
-  TrueType text are still dithered.
+  top tear line. The E4419B record (2026-12-18) at 100% is cropped exactly as in October; with
+  Acrobat's Page Sizing "Fit" it prints whole. Acrobat's command-line print (`/t`) prints at
+  100%, so a bench print that must fit goes through the Print dialog.
+- **#2 Coloured and grey content is dithered** into faint dots. Bench, E4419B record
+  (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
+  (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
+  grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
+  Possible fix: a "black and white" Halftone option with a flat threshold pattern
+  (`*rcHTPatternID` in TJ2225.DLL), so colours print solid black or not at all.
 - **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the
   head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
   192 1-on/1-off, which matches 96 solid. A 1200 dpi scan of the same page: along the line the
@@ -97,4 +102,6 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
    Courier New, Consolas and Lucida Console print in ThinkJet 12cpi, in column with it; all four
    pitches print; printer text lines up with the graphics around it. Text over a grey fill is
    hard to read (#2).
-3. Reprint the E4419B test record with "Fit to printable area" and compare it with the October scan.
+3. ~~Reprint the E4419B test record with "Fit to printable area"~~ Done 2026-12-18: with "Fit"
+   everything prints (company name, title, PASS badge and column, footer); at 100% it's cropped
+   as in October. Black text is solid; coloured and grey text is still dithered (#2).
