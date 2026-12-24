@@ -89,7 +89,7 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   (2026-12-18) at 100% is cropped exactly as in October; with Acrobat's Page Sizing "Fit" it
   prints whole. Acrobat's command-line print (`/t`) prints at 100%, so a bench print that must
   fit goes through the Print dialog.
-- **#2 Coloured and grey content is dithered** into faint dots. Bench, E4419B record
+- **#2 Coloured and grey content was dithered** into faint dots. Fixed in 1.0.0. Bench, 0.2.x, E4419B record
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
   grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
@@ -110,7 +110,14 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
     uses it. `DevBPP`/`DrvBPP` 24 needs `*PaletteSize`: 1 or 256 work, the default 2 makes
     CreateDC fail with error 122, which is why it was first thought to be rejected. `RasterMode`,
     `Color?` and the Halftone feature make no difference. Rows are R, G, B, undithered and exact;
-    masks are right and device fonts still go out as text. Not yet checked on the bench.
+    masks are right and device fonts still go out as text.
+  - **Bench, 0.3.0-halftone.3, 2026-12-23** (600 dpi scans; released as 1.0.0). The E4419B record
+    is readable throughout, all coloured and grey text solid. Wedge, relative to 100%: 10% 10,
+    20% 20, 30% 33, 40% 45, 50% 55, 60% 64, 70% 73, 80% 80, 90% 88; the ramp has no gaps. Grey
+    7 pt text on a 5% band is clean, black 9 pt on 50% readable, white 9 pt on dark blue readable
+    but rough. Limits: pale table lines print solid black, so tables look heavier than on screen;
+    at 78% the record's 7 pt citations touch the rules above and below; tiny text inside a
+    picture is only partly readable.
   - **Tuning without paper**: render a PDF at 192 dpi without smoothing (pypdfium2), crop to
     1280 x 1920 at (185, 132), write it as `ESC*t24G` rows and run it through `LayoutParser`.
   - **Which text gets dithered** (bench, 2026-12-19, test PDFs printed from Acrobat, scanned at
@@ -163,4 +170,7 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
    hard to read (#2).
 3. ~~Reprint the E4419B test record with "Fit to printable area"~~ Done 2026-12-18: with "Fit"
    everything prints (company name, title, PASS badge and column, footer); at 100% it's cropped
-   as in October. Black text is solid; coloured and grey text is still dithered (#2).
+   as in October. Black text is solid; coloured and grey text was still dithered (#2, fixed in
+   1.0.0 and rechecked 2026-12-23).
+- **#11 False "Error" in the queue.** A job queued behind a long page shows Error in Windows but
+  prints normally: judge a job by `%ProgramData%\ThinkJetGpib\bridge.log`, not the queue.
