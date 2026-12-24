@@ -14,15 +14,15 @@ public sealed class LayoutPage
 
     public List<PageChar> Chars { get; } = new();
     public SortedDictionary<int, byte[]> Rows { get; } = new();
-    /// <summary>Graphics sent at 8 bits per pixel, until <see cref="Complete"/> turns them into dots.</summary>
+    /// <summary>Graphics sent in colour, until <see cref="Complete"/> turns them into dots.</summary>
     public GreyPlane? Grey { get; private set; }
     public bool IsEmpty => Chars.Count == 0 && Rows.Count == 0 && (Grey is null || Grey.IsEmpty);
 
-    /// <summary>Places a row of 8-bit graphics (palette indexes) at driver row <paramref name="y"/>
+    /// <summary>Places a row of colour graphics (red, green, blue bytes) at driver row <paramref name="y"/>
     /// (1/192 in), starting <paramref name="x"/> dots from the left.</summary>
-    public void AddGreyRow(int y, int x, ReadOnlySpan<byte> indexes) => (Grey ??= new GreyPlane()).AddRow(y, x, indexes);
+    public void AddColourRow(int y, int x, ReadOnlySpan<byte> rgb) => (Grey ??= new GreyPlane()).AddRow(y, x, rgb);
 
-    /// <summary>Halftones any 8-bit graphics into <see cref="Rows"/>.</summary>
+    /// <summary>Halftones any colour graphics into <see cref="Rows"/>.</summary>
     public void Complete(HalftoneSettings? settings = null)
     {
         if (Grey is null) return;
@@ -58,7 +58,7 @@ public sealed class LayoutPage
 ///   ESC*b#W data          one 1/192 in graphics row at the current position, then Y moves down 1;
 ///                         each pair of rows is merged into one 1/96 in printer row
 ///   ESC*t#G               what the rows hold: 1 = one bit per dot (Windows has dithered them),
-///                         8 = one palette index per dot, which <see cref="Halftoner"/> turns into dots
+///                         24 = red, green, blue per dot, which <see cref="Halftoner"/> turns into dots
 ///   ESC&amp;k#S  ESC(s#B  ESC&amp;dD  ESC&amp;d@   pitch, bold, underline (the ThinkJet's own commands)
 ///   printable bytes       Roman-8 characters, each advancing X by its pitch
 ///   FF                    end of page
@@ -163,11 +163,11 @@ public sealed class LayoutParser(Stream input, HalftoneSettings? halftone = null
             case ('*', 'p', 'Y'): _y = relative ? _y + value : value; break;
             case ('*', 'b', 'W'):
                 byte[] data = ReadExactly(value);
-                if (_bitsPerPixel == 8) page.AddGreyRow(_y, _x, data);
+                if (_bitsPerPixel == 24) page.AddColourRow(_y, _x, data);
                 else page.AddRow(_y / ThinkJet.UnitsPerRow, _x, data);
                 _y++;
                 break;
-            case ('*', 't', 'G'): _bitsPerPixel = value == 8 ? 8 : 1; break;
+            case ('*', 't', 'G'): _bitsPerPixel = value == 24 ? 24 : 1; break;
             case ('&', 'k', 'S'): if (value is >= 0 and <= 3) _pitch = (Pitch)value; break;
             case ('(', 's', 'B'): _bold = value != 0; break;
             case ('&', 'd', 'D'): _underline = true; break;

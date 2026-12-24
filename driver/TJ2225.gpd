@@ -18,8 +18,8 @@
 *%                                is the baseline
 *%     <ESC>*b#W <data>           one graphics row at the current position,
 *%                                MSB = leftmost dot; Y then moves down a row
-*%     <ESC>*t#G                  rows that follow: 1 = one bit per dot, 8 = one
-*%                                palette index per dot (see ColorMode)
+*%     <ESC>*t#G                  rows that follow: 1 = one bit per dot, 24 =
+*%                                red, green, blue per dot (see ColorMode)
 *%     <ESC>&k#S                  pitch (in each font's UFM)
 *%     <ESC>(s1B <ESC>(s0B        bold on / off
 *%     <ESC>&dD <ESC>&d@          underline on / off
@@ -202,16 +202,19 @@
 }
 
 *% Graphics (issue #2). The printer only prints black dots, but in colour
-*% mode the driver sends one palette index per dot (8 bits per pixel; the
-*% palette is the 6x6x6 colour cube) and the bridge halftones the page itself:
+*% mode the driver sends each dot's red, green and blue (24 bits per pixel)
+*% and the bridge halftones the page itself:
 *% thin features such as text and lines print solid black, and areas are
 *% error-diffused. In black-and-white mode Windows dithers the page to 1 bit
 *% per pixel. Applications choose between the two with their Colour / Black
 *% and white setting; the installer makes colour the printer's default.
-*% Unidrv only accepts 8 bits per pixel as a colour mode with a fixed
-*% palette: *Color?: FALSE at 8 bpp, and 24 bpp, are rejected (bench,
-*% 2026-12-19). Each option sends a marker so the bridge knows which kind of
-*% rows follow: ESC*t1G or ESC*t8G.
+*% At 24 bpp Unidrv refuses to create a device context unless *PaletteSize is
+*% set: 1 works, the default of 2 does not (Windows Sandbox, 2026-12-23).
+*% Never go back to 8 bpp: Unidrv's palette has white at index 0, GDI's raster
+*% operations assume black there, and text drawn through a mask (as Acrobat
+*% draws most embedded fonts) prints as white on a block of its own colour.
+*% Each option sends a marker so the bridge knows which kind of rows follow:
+*% ESC*t1G or ESC*t24G.
 *Feature: ColorMode
 {
     *Name: "Graphics"
@@ -233,15 +236,15 @@
     {
         *Name: "Colour: solid text, shading by the bridge"
         *DevNumOfPlanes: 1
-        *DevBPP: 8
-        *DrvBPP: 8
+        *DevBPP: 24
+        *DrvBPP: 24
         *Color?: TRUE
-        *PaletteSize: 256
+        *PaletteSize: 1
         *PaletteProgrammable?: FALSE
         *Command: CmdSelect
         {
             *Order: DOC_SETUP.10
-            *Cmd: "<1B>*t8G"
+            *Cmd: "<1B>*t24G"
         }
     }
 }

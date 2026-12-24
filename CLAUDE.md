@@ -56,7 +56,7 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   the unsigned DLL that `--configure` used to generate, CreateDC fails with error 4551 and
   nothing prints (as it would under Smart App Control). The sandbox test now checks a print.
 - Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape):
-  8-bit palette indexes in colour mode (`ESC*t8G`, the default, halftoned by the bridge), or 1 bpp
+  red, green, blue per dot in colour mode (`ESC*t24G`, the default, halftoned by the bridge), or 1 bpp
   in black and white (`ESC*t1G`). The bridge merges each pair of rows onto the printer's
   192 x 96 grid. Graphics always print in high density: the 96 x 96 option
   (`HighDensityGraphics=false`) was removed in 0.2.3 (#8), and an old bridge.ini that still has
@@ -93,12 +93,26 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
   grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
-  Built (2026-12-19, branch `halftone`, 0.3.0-halftone.2), not yet checked on the bench: Option
-  1, "Solid black, no shading" in the Halftone feature (black-and-white mode), and Option 3,
-  colour mode (the default), where the bridge halftones 8-bit palette rows itself
-  (`Halftoner.cs`, tuned against print-to-file captures of the test PDF with a scratch preview
-  tool). Known limit: coloured text inside a bitmap (antialiased, e.g. a screenshot) can reach
-  the bridge as light tints and print with gaps; Acrobat's own print path draws text crisp.
+  Built on branch `halftone`: Option 1, "Solid black, no shading" in the Halftone feature
+  (black-and-white mode), and Option 3, colour mode (the default), where the bridge halftones the
+  page itself (`Halftoner.cs`).
+  - **Bench, 0.3.0-halftone.2, 2026-12-23** (600 dpi scans). Solid black works: all text and lines
+    solid, the cut falls between 20% and 30% grey, white 9 pt text on dark blue is thin but
+    readable. Colour mode, then 8-bit, printed the E4419B record as unreadable dark blocks with
+    white letters: see "8-bit colour inverts masks" below. Its wedge, relative to 100%: 10% 12,
+    20% 21, 30% 37, 40% 44, 50% 56, 60% 65, 70% 73, 80% 80, 90% 81, so `DotGain` 1.5 stays.
+  - **8-bit colour inverts masks.** GDI's raster operations assume palette index 0 is black and the
+    last is white, without looking (WDK, "Using GDI 8-Bit-Per-Pixel CMY Mask Modes"), and Unidrv's
+    8-bit palette has white at 0 and black at 7, programmable or not. A shape painted through a
+    mask (PSDPxax, or XOR-AND-XOR) comes out swapped with its background; SRCAND black vanishes.
+    The E4419B page matches that; Acrobat's own calls were not captured.
+  - **24-bit colour works** (Windows Sandbox, 2026-12-23, 28 GPD variants), and 0.3.0-halftone.3
+    uses it. `DevBPP`/`DrvBPP` 24 needs `*PaletteSize`: 1 or 256 work, the default 2 makes
+    CreateDC fail with error 122, which is why it was first thought to be rejected. `RasterMode`,
+    `Color?` and the Halftone feature make no difference. Rows are R, G, B, undithered and exact;
+    masks are right and device fonts still go out as text. Not yet checked on the bench.
+  - **Tuning without paper**: render a PDF at 192 dpi without smoothing (pypdfium2), crop to
+    1280 x 1920 at (185, 132), write it as `ESC*t24G` rows and run it through `LayoutParser`.
   - **Which text gets dithered** (bench, 2026-12-19, test PDFs printed from Acrobat, scanned at
     600 dpi). Text that reaches Windows as text prints solid black whatever its colour, even 20%
     grey: non-embedded Helvetica, and Arial embedded as a simple TrueType font. Text in a font
@@ -110,17 +124,9 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
     20% 24, 30% 41, 40% 53, 50% 64, 60% 71, 70% 81, 80% 93, 90% 100, 100% 99. Mid-tones print
     10-15 points too dark and 80-100% merge. Yellow vanishes, cyan is faint, text on 50% and dark
     blue bands can't be read, thin grey and blue lines break up, photos are coarse.
-  - **8-bit grey from Unidrv** (print to file on this PC). `DevBPP 8`/`DrvBPP 8` with
-    `*Color?: FALSE` is rejected (CreateDC fails); 24 bpp RGB is rejected too. What works:
-    `*Color?: TRUE`, `*PaletteSize: 256`, `*PaletteProgrammable?: FALSE`, and the printer's
-    default DEVMODE set to colour (`Set-PrintConfiguration -Color $true`); when the DEVMODE is
-    monochrome Unidrv picks the 1 bpp option. Rows are one byte per pixel, trailing white
-    stripped, and device fonts still go out as text. The palette is the 6x6x6 cube, index =
-    36B + 6G + R with levels x51, except index 0 is white, 7 is black and 215 is unused.
-    Colours on the cube print as one index; others GDI dithers between neighbouring entries in a
-    4x4 pattern after a brightening curve (grey 32 -> mean 67, 64 -> 127, 128 -> 191,
-    192 -> 230); exact cube greys 51, 102, 153 and 204 pass unchanged. The measured curve is
-    `grey-transfer` in the Option 3 halftoner.
+  - **8-bit from Unidrv** (abandoned, see above). `*Color?: FALSE` at 8 bpp is rejected. Colour at
+    any depth needs the printer's default DEVMODE set to colour (`Set-PrintConfiguration -Color
+    $true`); when it is monochrome Unidrv picks the 1 bpp option.
   - **Custom halftone pattern** (WDK headers, `minidrv.h`, `winddi.h`): `RC_HTPATTERN` is
     resource type 264; a pattern is `HTNumPatterns` x (w*h rounded up to 4) bytes, sizes 4 to
     256; each byte is an additive-intensity threshold, 0 = always black, 1-255 the grey levels.

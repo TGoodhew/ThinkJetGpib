@@ -114,7 +114,7 @@ universal printer driver. It gives Windows four **printer fonts**, one per Think
 All four can be bold and underlined. Windows lists them as 9 pt fonts; single-spaced, they print
 at the printer's 6 lines per inch. Courier New, Consolas and Lucida Console print in ThinkJet
 12cpi. Everything else (other fonts, pictures, lines) is rendered to a bitmap at 192 × 192 dpi:
-one palette index per dot in colour mode, which the bridge shades, or one bit per dot in black
+red, green and blue for each dot in colour mode, which the bridge shades, or one bit per dot in black
 and white (see [Colour, grey and shading](#colour-grey-and-shading)). The bridge merges each
 pair of rows, so it prints on the ThinkJet's high-density grid of 192 dpi across by 96 dpi down.
 Windows sees square pixels, because many applications size pictures by the horizontal resolution
@@ -147,9 +147,12 @@ the printer through the NI-VISA C API (`visa32.dll`):
     starting at the top of the text's 12-row cell.
 
   Any other job, such as a file sent with `--print-file`, goes to the printer unchanged.
-- **Shading.** In colour mode each graphics row arrives as palette indexes, already dithered by
-  Windows. The bridge recovers the greys, prints thin features (text, lines) solid with white
-  space beside them, and error-diffuses the rest onto the printer's grid (`Halftoner.cs`).
+- **Shading.** In colour mode each graphics row arrives in true colour (24 bits per dot). The
+  bridge compares each dot with the commonest shade around it: thin features that stand out
+  (text, lines) print solid with white space beside them, white text on a dark area stays white,
+  and the rest is error-diffused onto the printer's grid (`Halftoner.cs`). The mode must not be
+  8-bit: Unidrv's 8-bit palette has white at index 0, where Windows' raster operations expect
+  black, so text drawn through a mask (as Acrobat draws most embedded fonts) comes out inverted.
 - **Chunks.** It writes 1 KB at a time, with EOI asserted only on the job's last byte.
 - **Printer not ready.** If the printer is out of paper or offline, or the GPIB interface is
   unreachable, the job is **held, not failed**. The bridge retries every 3 s from the exact byte

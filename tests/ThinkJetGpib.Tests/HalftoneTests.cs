@@ -6,22 +6,26 @@ using Xunit;
 
 namespace ThinkJetGpib.Tests;
 
-/// <summary>The bridge's own halftoning of 8-bit graphics (issue #2).</summary>
+/// <summary>The bridge's own halftoning of colour graphics (issue #2).</summary>
 public class HalftonerTests
 {
-    private const byte White = 0, Black = 7;
-    private static readonly byte Grey102 = Palette.Index(102, 102, 102), Grey153 = Palette.Index(153, 153, 153);
-    private static readonly byte Grey204 = Palette.Index(204, 204, 204);
+    private const int White = 0xFFFFFF, Black = 0, Navy = 0x1F4E79;
 
-    /// <summary>A page of palette indexes, drawn with <paramref name="draw"/>(x, y) on the driver's
+    private static int Grey(int g) => g << 16 | g << 8 | g;
+
+    /// <summary>A page of 0xRRGGBB colours, drawn with <paramref name="draw"/>(x, y) on the driver's
     /// 1/192 in grid, halftoned to the printer's dots: dots[printer row][x].</summary>
-    private static bool[][] Halftone(int width, int height, Func<int, int, byte> draw, double dotGain = HalftoneSettings.DefaultDotGain)
+    private static bool[][] Halftone(int width, int height, Func<int, int, int> draw, double dotGain = HalftoneSettings.DefaultDotGain)
     {
         var plane = new GreyPlane();
         for (int y = 0; y < height; y++)
         {
-            var row = new byte[width];
-            for (int x = 0; x < width; x++) row[x] = draw(x, y);
+            var row = new byte[3 * width];
+            for (int x = 0; x < width; x++)
+            {
+                int c = draw(x, y);
+                (row[3 * x], row[3 * x + 1], row[3 * x + 2]) = ((byte)(c >> 16), (byte)(c >> 8), (byte)c);
+            }
             plane.AddRow(y, 0, row);
         }
         var dots = new bool[(height + 1) / 2][];
@@ -40,34 +44,15 @@ public class HalftonerTests
         return (double)on / n;
     }
 
-    /// <summary>Windows' 4 x 4 dither between two palette entries, the first on
-    /// <paramref name="first"/> of every 16 dots.</summary>
-    private static byte Dither(int x, int y, byte a, byte b, int first)
-    {
-        int[] bayer = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-        return bayer[(y % 4) * 4 + x % 4] < first ? a : b;
-    }
-
-    [Fact]
-    public void PaletteMatchesWhatUnidrvSends()
-    {
-        Assert.Equal(255, Palette.Luma[White]);
-        Assert.Equal(0, Palette.Luma[Black]);
-        Assert.True(Palette.IsWhite(White));
-        Assert.True(Palette.IsWhite(215));
-        Assert.Equal(172, Grey204);  // 36*4 + 6*4 + 4
-        Assert.Equal(204, Palette.R[Grey204]);
-        Assert.Equal(255, Palette.Luma[Palette.Index(255, 255, 255)]);
-        // Index = 36 B + 6 G + R.
-        Assert.Equal((51, 0, 0), (Palette.R[1], Palette.G[1], Palette.B[1]));
-        Assert.Equal((0, 0, 51), (Palette.R[36], Palette.G[36], Palette.B[36]));
-    }
+    /// <summary>Something like a line of text: 2-dot stems every 8 dots, 14 rows high, the first
+    /// at x 40 and the last at 152, from row 24 to 37.</summary>
+    private static bool Stem(int x, int y) => x is >= 40 and < 160 && y is >= 24 and < 38 && x % 8 < 2;
 
     [Fact]
     public void AWhitePageHasNoDots()
     {
         var plane = new GreyPlane();
-        plane.AddRow(10, 0, new byte[200]);
+        plane.AddRow(10, 0, Enumerable.Repeat((byte)255, 600).ToArray());
         Assert.True(plane.IsEmpty);
         Assert.Empty(Halftoner.Render(plane));
     }
@@ -83,99 +68,116 @@ public class HalftonerTests
         Assert.Equal(0.0, Coverage(dots, 0, 140, 0, 5));
     }
 
-    [Fact]
-    public void ThinLinesPrintSolidWhateverTheirShade()
+    [Theory]
+    [InlineData(0xCCCCCC)] // 20% grey
+    [InlineData(0x2E75B6)] // blue heading
+    [InlineData(0x2E7D32)] // green PASS
+    [InlineData(0xED7D31)] // orange
+    public void ThinLinesPrintSolidWhateverTheirColour(int colour)
     {
-        // 20% grey lines, as Windows sends them: a 2-dot horizontal rule, a 1-dot vertical line
-        // and a 1-dot diagonal, which Windows would otherwise dither into faint dots.
+        // A 2-dot horizontal rule, a 1-dot vertical line and a 1-dot diagonal.
         var dots = Halftone(200, 120, (x, y) =>
             (y is 20 or 21 && x is >= 10 and < 190) || (x == 100 && y is >= 40 and < 100) || (y >= 40 && y < 100 && x == y + 20)
-                ? Grey204 : White);
+                ? colour : White);
         Assert.Equal(1.0, Coverage(dots, 10, 190, 10, 11));
         for (int r = 21; r < 49; r++)
         {
             Assert.True(dots[r][100], $"vertical line, row {r}");
-            Assert.True(dots[r][2 * r + 20] || dots[r][2 * r + 21], $"diagonal, row {r}");
+            Assert.True(dots[r][2 * r + 20] && dots[r][2 * r + 21], $"diagonal, row {r}");
         }
     }
 
     [Fact]
-    public void ShadedAreasArePartlyCoveredAndDarkerShadesMoreSo()
+    public void ShadesCoverTheirShareOfThePaperAndEachStepIsDarker()
     {
-        // Two 120 x 60 dot areas Windows dithered: 50/50 grey 102 and 153 (mean 128, which Windows'
-        // brightening curve gives a grey of 64), and 50/50 grey 153 and 204 (mean 178: grey 113).
-        var dark = Halftone(120, 60, (x, y) => Dither(x, y, Grey102, Grey153, 8));
-        var light = Halftone(120, 60, (x, y) => Dither(x, y, Grey153, Grey204, 8));
-        double d = Coverage(dark, 10, 110, 5, 25), l = Coverage(light, 10, 110, 5, 25);
-        Assert.InRange(d, 0.5, 0.7);   // 1 - (64/255)^(1/1.5) = 0.60
-        Assert.InRange(l, 0.32, 0.52); // 1 - (113/255)^(1/1.5) = 0.42
+        // The step wedge: 10% to 90% black. 80% and 90% used to print the same.
+        double last = 0;
+        for (int percent = 10; percent <= 90; percent += 10)
+        {
+            int g = (int)Math.Round(255 * (1 - percent / 100.0));
+            double c = Coverage(Halftone(120, 80, (_, _) => Grey(g)), 10, 110, 5, 35);
+            Assert.InRange(c, 1 - Math.Pow(g / 255.0, 1 / 1.5) - 0.03, 1 - Math.Pow(g / 255.0, 1 / 1.5) + 0.03);
+            Assert.True(c > last + 0.04, $"{percent}%: {c:F3} after {last:F3}");
+            last = c;
+        }
+    }
+
+    [Fact]
+    public void ASmoothRampHasNoGaps()
+    {
+        // From white at the left to black at the right over 1024 dots.
+        var dots = Halftone(1024, 60, (x, _) => Grey(255 - x / 4));
+        double last = 0;
+        for (int x = 64; x < 1024; x += 64)
+        {
+            double c = Coverage(dots, x, x + 64, 4, 26);
+            Assert.True(c > last, $"x {x}: {c:F3} after {last:F3}");
+            last = c;
+        }
     }
 
     [Fact]
     public void DotGainLightensShading()
     {
-        Func<int, int, byte> area = (x, y) => Dither(x, y, Grey102, Grey153, 8);
+        Func<int, int, int> area = (_, _) => Grey(64);
         Assert.True(Coverage(Halftone(120, 60, area, 1.0), 10, 110, 5, 25) > Coverage(Halftone(120, 60, area, 2.5), 10, 110, 5, 25) + 0.15);
     }
 
-    [Fact]
-    public void TheLightestShadesDoNotTurnIntoSpecks()
+    [Theory]
+    [InlineData(0x000000, 0.95)]
+    [InlineData(0x808080, 0.95)] // the table citations: grey text on a 5% band
+    [InlineData(0x000000, 0.90)]
+    [InlineData(0x000000, 0.75)]
+    [InlineData(0x000000, 0.50)]
+    public void TextOnABandPrintsSolidWithWhiteSpaceBesideIt(int colour, double band)
     {
-        // Grey 240 as Windows sends it: one dot in 16 tinted in each colour channel.
-        byte[] tints = { Palette.Index(204, 255, 255), Palette.Index(255, 204, 255), Palette.Index(255, 255, 204) };
-        var dots = Halftone(160, 80, (x, y) =>
+        int shade = Grey((int)Math.Round(255 * band));
+        var dots = Halftone(300, 80, (x, y) => Stem(x, y) ? colour : y is >= 16 and < 46 ? shade : White);
+        for (int r = 12; r < 19; r++)
+            for (int x = 40; x < 156; x++)
+                if (x % 8 < 2) Assert.True(dots[r][x], $"stem, row {r}, x {x}");
+                else if (x % 8 is 2 or 3 or 6 or 7) Assert.False(dots[r][x], $"margin, row {r}, x {x}");
+        // The band keeps its own shade right up to the text, above it and beyond it.
+        double expected = 1 - Math.Pow(band, 1 / 1.5);
+        Assert.InRange(Coverage(dots, 180, 290, 8, 23), expected - 0.06, expected + 0.06);
+        Assert.InRange(Coverage(dots, 40, 160, 8, 11), 0, expected + 0.12);
+        Assert.Equal(0.0, Coverage(dots, 0, 300, 0, 8));
+    }
+
+    [Theory]
+    [InlineData(Black)]
+    [InlineData(Navy)]
+    public void WhiteTextOnADarkBandStaysWhiteAndTheLettersDoNotFillIn(int band)
+    {
+        var dots = Halftone(300, 80, (x, y) => Stem(x, y) ? White : y is >= 16 and < 46 ? band : White);
+        for (int r = 12; r < 19; r++)
+            for (int x = 40; x < 156; x++)
+                if (x % 8 < 2) Assert.False(dots[r][x], $"stem, row {r}, x {x}");
+                else if (x % 8 is 2 or 3 or 6 or 7) Assert.True(dots[r][x], $"beside it, row {r}, x {x}");
+    }
+
+    [Fact]
+    public void TheSoftEdgeOfALightShapeIsNotALine()
+    {
+        // A light disc fading into a mid grey over 6 dots, as in a photograph.
+        var dots = Halftone(240, 240, (x, y) =>
         {
-            int k = (y % 4) * 4 + x % 4;
-            return k is 0 or 5 or 10 ? tints[k / 5] : White;
+            double d = Math.Sqrt((x - 120) * (x - 120) + (y - 120) * (y - 120));
+            return Grey((int)(130 + 110 * Math.Clamp((70 - d) / 6, 0, 1)));
         });
-        Assert.InRange(Coverage(dots, 10, 150, 5, 35), 0.0, 0.08);
-    }
-
-    [Fact]
-    public void BlackTextOnAShadedBandPrintsSolidWithWhiteSpaceBesideIt()
-    {
-        // A mid-grey band with a 2-dot black stroke down it at x 100-101.
-        var dots = Halftone(200, 80, (x, y) => x is 100 or 101 ? Black : Dither(x, y, Grey102, Grey153, 8));
-        for (int r = 5; r < 35; r++)
+        for (int r = 10; r < 110; r++)
         {
-            Assert.True(dots[r][100] && dots[r][101], $"row {r}");
-            Assert.False(dots[r][98] || dots[r][99] || dots[r][102] || dots[r][103], $"margin, row {r}");
+            int run = 0;
+            for (int x = 0; x < 240; x++)
+            {
+                run = dots[r][x] ? run + 1 : 0;
+                Assert.True(run < 6, $"a line at row {r}, x {x}");
+            }
         }
-        Assert.InRange(Coverage(dots, 20, 80, 5, 35), 0.45, 0.75);
-    }
-
-    [Fact]
-    public void ALightBandStaysShadedRightUpToTheTextOnIt()
-    {
-        // "Black" in 9 pt on a 10% band, as Unidrv sent it (from the halftone test page): the
-        // band is a 4 x 4 tile of single-channel tints. Below the text are 10 rows of band, too
-        // few to count as an area on their own; under the "c" they used to print as a black
-        // checker (the 25% band below, from row 44, is part of the reason). Driver rows 16-32 are
-        // the text, 34-42 the band below it.
-        const int W = 120, H = 67;
-        byte[] crop;
-        using (var s = typeof(HalftonerTests).Assembly.GetManifestResourceStream("ThinkJetGpib.Tests.Data.text-on-10pc-band.bin")!)
-        {
-            crop = new byte[W * H];
-            s.ReadExactly(crop);
-        }
-        var dots = Halftone(W, H, (x, y) => crop[y * W + x]);
-        // The "B" stem is black, the band beside and below the text is lightly shaded.
-        for (int r = 9; r < 16; r++) Assert.True(dots[r][14] && dots[r][15], $"stem, row {r}");
-        Assert.InRange(Coverage(dots, 44, 60, 17, 21), 0.0, 0.2);
-        Assert.InRange(Coverage(dots, 0, W, 17, 21), 0.0, 0.2);
-    }
-
-    [Fact]
-    public void WhiteTextOnABlackAreaStaysWhite()
-    {
-        var dots = Halftone(160, 80, (x, y) => x is 80 or 81 ? White : Black);
-        for (int r = 5; r < 35; r++) Assert.False(dots[r][80] || dots[r][81], $"row {r}");
-        Assert.Equal(1.0, Coverage(dots, 10, 70, 5, 35));
     }
 }
 
-public class GreyJobTests
+public class ColourJobTests
 {
     private static byte[] Job(params object[] parts)
     {
@@ -188,33 +190,42 @@ public class GreyJobTests
         return s.ToArray();
     }
 
-    private static byte[] Row(int n, byte index) => Enumerable.Repeat(index, n).ToArray();
-
     [Fact]
-    public void EightBitRowsAreHalftonedAndOneBitRowsAreNot()
+    public void ColourRowsAreHalftonedAndOneBitRowsAreNot()
     {
-        // 40 black rows in 8-bit mode, then a 1-bit row lower down.
-        var parts = new List<object> { "\x1B*t8G", "\x1B*p0X\x1B*p100Y" };
-        for (int i = 0; i < 40; i++) { parts.Add("\x1B*b64W"); parts.Add(Row(64, 7)); }
+        // 40 rows of 64 black dots in colour mode, then a 1-bit row lower down.
+        var parts = new List<object> { "\x1B*t24G", "\x1B*p0X\x1B*p100Y" };
+        for (int i = 0; i < 40; i++) { parts.Add("\x1B*b192W"); parts.Add(new byte[192]); }
         parts.Add("\x1B*t1G\x1B*p400Y\x1B*b2W"); parts.Add(new byte[] { 0xF0, 0x0F });
         parts.Add("\x0C");
         LayoutPage page = Assert.Single(new LayoutParser(new MemoryStream(Job(parts.ToArray()))).Pages());
 
         Assert.Null(page.Grey);
         Assert.Equal(Enumerable.Range(50, 20).Append(200), page.Rows.Keys);
-        Assert.All(Enumerable.Range(50, 20), r => Assert.Equal(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }, page.Rows[r][..8]));
+        Assert.All(Enumerable.Range(50, 20), r =>
+        {
+            Assert.All(page.Rows[r][..8], b => Assert.Equal(0xFF, b));
+            Assert.All(page.Rows[r][8..], b => Assert.Equal(0, b));
+        });
         Assert.Equal(new byte[] { 0xF0, 0x0F }, page.Rows[200][..2]);
+    }
+
+    [Fact]
+    public void ColoursAreRedGreenBlue()
+    {
+        var plane = new GreyPlane();
+        plane.AddRow(0, 0, new byte[] { 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0 });
+        Assert.Equal(new byte[] { 76, 150, 29, 0, 255 }, plane.Row(0)![..5]);
     }
 
     [Fact]
     public void TheModeCarriesOverToLaterPages()
     {
-        byte[] job = Job("\x1B*t8G", "\x1B*p0Y\x1B*b4W", Row(4, 7), "\x0C", "\x1B*p0Y\x1B*b4W", Row(4, 7), "\x0C");
+        byte[] job = Job("\x1B*t24G", "\x1B*p0Y\x1B*b12W", new byte[12], "\x0C", "\x1B*p0Y\x1B*b12W", new byte[12], "\x0C");
         var pages = new LayoutParser(new MemoryStream(job)).Pages().ToList();
         Assert.Equal(2, pages.Count);
         Assert.All(pages, p => Assert.Equal(0xF0, p.Rows[0][0]));
     }
-
     [Fact]
     public void DotGainIsReadFromBridgeIni()
     {
@@ -251,21 +262,21 @@ public class HalftoneDriverTests
         return m.Groups["body"].Value;
     }
 
-    /// <summary>The only 8-bit form Unidrv accepts (issue #2): with *Color?: FALSE, or at 24 bits,
-    /// it refuses to create the device context.</summary>
+    /// <summary>True colour, never 8 bits per pixel: Unidrv's 8-bit palette has white at index 0,
+    /// and text drawn through a mask comes out as white on a block of its own colour. At 24 bits
+    /// Unidrv needs *PaletteSize (issue #2).</summary>
     [Fact]
-    public void ColourModeSendsPaletteIndexesWithItsMarker()
+    public void ColourModeSendsTrueColourWithItsMarker()
     {
         string grey = Option("Grey");
-        Assert.Matches(@"\*DevBPP:\s*8", grey);
-        Assert.Matches(@"\*DrvBPP:\s*8", grey);
+        Assert.Matches(@"\*DevBPP:\s*24\b", grey);
+        Assert.Matches(@"\*DrvBPP:\s*24\b", grey);
         Assert.Matches(@"\*Color\?:\s*TRUE", grey);
-        Assert.Matches(@"\*PaletteSize:\s*256", grey);
-        Assert.Matches(@"\*PaletteProgrammable\?:\s*FALSE", grey);
-        Assert.Contains("\"<1B>*t8G\"", grey);
+        Assert.Matches(@"\*PaletteSize:\s*1\b", grey);
+        Assert.Contains("\"<1B>*t24G\"", grey);
         Assert.Contains("\"<1B>*t1G\"", Option("Mono"));
+        Assert.DoesNotMatch(@"(?m)^\s*\*(Dev|Drv)BPP:\s*8\b", Gpd());
     }
-
     [Fact]
     public void SolidBlackOptionUsesThePatternInTheDll()
     {
