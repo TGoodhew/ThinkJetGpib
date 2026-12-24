@@ -184,6 +184,7 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
     later. Giving up at 300 s looks the same: only the time tells them apart (`JobReceiver`).
     Get this wrong and good pages over 300 s are thrown away.
   - Bench, 1.0.1, 2026-12-23: three jobs queued together (330 s, 99 s, 165 s of printing) printed in
-    order; the queue, checked every second, never showed Error. The 330 s job left it at 300 s.
+    order; the queue, checked every second, never showed Error. The 330 s job left it at 300 s. Scans: all three
+    pages whole, each on its own sheet. 1.1.0 is the same code as 1.0.1.
   - So a job can leave the queue while it still prints: judge it by
     `%ProgramData%\ThinkJetGpib\bridge.log`, not the queue.
