@@ -51,10 +51,16 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   and over a grey fill, came out of the driver as graphics; "Courier text" inside an outline box
   stayed printer text. Underlining on printer text is drawn as a graphics line, not `ESC&dD`.
   Bold is Ctrl-N/Ctrl-O (Reference Manual p. 2-4); on paper it's subtle, about 40% more ink.
-- Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape). The
-  bridge merges each pair of rows onto the printer's 192 x 96 grid. Graphics always print in high
-  density: the 96 x 96 option (`HighDensityGraphics=false`) was removed in 0.2.3 (#8), and an old
-  bridge.ini that still has the key is read without error.
+- TJ2225.DLL (fonts and the halftone pattern) is generated at build time (`packaging/FontDll`),
+  signed, and carried in the exe's payload. Windows Sandbox enforces application control: with
+  the unsigned DLL that `--configure` used to generate, CreateDC fails with error 4551 and
+  nothing prints (as it would under Smart App Control). The sandbox test now checks a print.
+- Everything else is rendered at 192 x 192 dpi (square units, so pictures keep their shape):
+  red, green, blue per dot in colour mode (`ESC*t24G`, the default, halftoned by the bridge), or 1 bpp
+  in black and white (`ESC*t1G`). The bridge merges each pair of rows onto the printer's
+  192 x 96 grid. Graphics always print in high density: the 96 x 96 option
+  (`HighDensityGraphics=false`) was removed in 0.2.3 (#8), and an old bridge.ini that still has
+  the key is read without error.
 - The GPD describes each page in a small PCL-style language (header of `TJ2225.gpd`), behind a job
   signature. The bridge (`LayoutParser`, `PageRenderer`) lays it out top to bottom. Jobs without
   the signature pass through unchanged.
@@ -83,19 +89,62 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
   (2026-12-18) at 100% is cropped exactly as in October; with Acrobat's Page Sizing "Fit" it
   prints whole. Acrobat's command-line print (`/t`) prints at 100%, so a bench print that must
   fit goes through the Print dialog.
-- **#2 Coloured and grey content is dithered** into faint dots. Bench, E4419B record
+- **#2 Coloured and grey content was dithered** into faint dots. Fixed in 1.0.0. Bench, 0.2.x, E4419B record
   (2026-12-18): black TrueType text is solid, much darker than October. Coloured TrueType text
   (blue headings, green PASS, grey footer) is still dithered and faint, and grey text on a light
   grey band (the table citations) can't be read. GDI dithers everything that isn't pure black.
-  Option, not planned yet (Tony, 2026-12-19): a "Black and white" choice in the GPD's Halftone
-  feature, using a custom pattern (`*rcHTPatternID`, `*HTPatternSize`) held in TJ2225.DLL. If
-  every cell of the pattern has the same threshold, GDI thresholds instead of dithering. With a
-  cutoff around 60-70% grey, coloured and grey text would print solid black and light fills would
-  turn white, but photos and shading would be lost. So it would sit beside the dithered default
-  in Printing Preferences, with the default still to be decided. GDI adjusts colour and gamma
-  first, so the real cutoff needs a bench print of swatches. The heavier alternative is a
-  rendering plug-in (`IPrintOemUni::ImageProcessing`, a C++ COM DLL), which sees the page before
-  halftoning.
+  Built on branch `halftone`: Option 1, "Solid black, no shading" in the Halftone feature
+  (black-and-white mode), and Option 3, colour mode (the default), where the bridge halftones the
+  page itself (`Halftoner.cs`).
+  - **Bench, 0.3.0-halftone.2, 2026-12-23** (600 dpi scans). Solid black works: all text and lines
+    solid, the cut falls between 20% and 30% grey, white 9 pt text on dark blue is thin but
+    readable. Colour mode, then 8-bit, printed the E4419B record as unreadable dark blocks with
+    white letters: see "8-bit colour inverts masks" below. Its wedge, relative to 100%: 10% 12,
+    20% 21, 30% 37, 40% 44, 50% 56, 60% 65, 70% 73, 80% 80, 90% 81, so `DotGain` 1.5 stays.
+  - **8-bit colour inverts masks.** GDI's raster operations assume palette index 0 is black and the
+    last is white, without looking (WDK, "Using GDI 8-Bit-Per-Pixel CMY Mask Modes"), and Unidrv's
+    8-bit palette has white at 0 and black at 7, programmable or not. A shape painted through a
+    mask (PSDPxax, or XOR-AND-XOR) comes out swapped with its background; SRCAND black vanishes.
+    The E4419B page matches that; Acrobat's own calls were not captured.
+  - **24-bit colour works** (Windows Sandbox, 2026-12-23, 28 GPD variants), and 0.3.0-halftone.3
+    uses it. `DevBPP`/`DrvBPP` 24 needs `*PaletteSize`: 1 or 256 work, the default 2 makes
+    CreateDC fail with error 122, which is why it was first thought to be rejected. `RasterMode`,
+    `Color?` and the Halftone feature make no difference. Rows are R, G, B, undithered and exact;
+    masks are right and device fonts still go out as text.
+  - **Bench, 0.3.0-halftone.3, 2026-12-23** (600 dpi scans; released as 1.0.0). The E4419B record
+    is readable throughout, all coloured and grey text solid. Wedge, relative to 100%: 10% 10,
+    20% 20, 30% 33, 40% 45, 50% 55, 60% 64, 70% 73, 80% 80, 90% 88; the ramp has no gaps. Grey
+    7 pt text on a 5% band is clean, black 9 pt on 50% readable, white 9 pt on dark blue readable
+    but rough. Limits: pale table lines print solid black, so tables look heavier than on screen;
+    at 78% the record's 7 pt citations touch the rules above and below; tiny text inside a
+    picture is only partly readable.
+  - **Tuning without paper**: render a PDF at 192 dpi without smoothing (pypdfium2), crop to
+    1280 x 1920 at (185, 132), write it as `ESC*t24G` rows and run it through `LayoutParser`.
+  - **Which text gets dithered** (bench, 2026-12-19, test PDFs printed from Acrobat, scanned at
+    600 dpi). Text that reaches Windows as text prints solid black whatever its colour, even 20%
+    grey: non-embedded Helvetica, and Arial embedded as a simple TrueType font. Text in a font
+    embedded as Type0 (CIDFontType2, Identity-H) is dithered like any fill, except pure black.
+    That is how QuestPDF embeds Lato in the E4419B record, and how most current software embeds
+    fonts. QuestPDF's flipped text matrix makes no difference. Evidently Acrobat draws Type0
+    text as shapes. Acrobat's "Print in grayscale" changes nothing: the job is byte-identical.
+  - **Tone** (same sheets, the grey step wedge, darkness relative to the 100% step): 10% 8,
+    20% 24, 30% 41, 40% 53, 50% 64, 60% 71, 70% 81, 80% 93, 90% 100, 100% 99. Mid-tones print
+    10-15 points too dark and 80-100% merge. Yellow vanishes, cyan is faint, text on 50% and dark
+    blue bands can't be read, thin grey and blue lines break up, photos are coarse.
+  - **8-bit from Unidrv** (abandoned, see above). `*Color?: FALSE` at 8 bpp is rejected. Colour at
+    any depth needs the printer's default DEVMODE set to colour (`Set-PrintConfiguration -Color
+    $true`); when it is monochrome Unidrv picks the 1 bpp option.
+  - **Custom halftone pattern** (WDK headers, `minidrv.h`, `winddi.h`): `RC_HTPATTERN` is
+    resource type 264; a pattern is `HTNumPatterns` x (w*h rounded up to 4) bytes, sizes 4 to
+    256; each byte is an additive-intensity threshold, 0 = always black, 1-255 the grey levels.
+    But GDI scales a pattern so its largest cell is 255 (Windows Sandbox, grey swatches printed to
+    file in black-and-white mode): a uniform pattern, whatever its value, prints only pure black.
+    16 x 16 with every cell T but one at 255 gives a clean cut: T 16 -> greys up to 212 black,
+    24 -> 197, 32 -> 183, 40 -> 170, 48 -> 158, 56 -> 147, 64 -> 136, 96 -> 100. The driver uses
+    T = 32. The Halftone option is slot 6 of Unidrv's private DEVMODE (UNIDRVEXTRA + 48 + 2 x slot;
+    slot 5 is ColorMode), which is how a script picks it without the UI.
+    The rejected alternative is a rendering plug-in (`IPrintOemUni::ImageProcessing`, a C++ COM
+    DLL), which sees the page before halftoning.
 - **#3 192 x 96 dpi.** Done (device-fonts). Bench, 2026-12-18 (`--density-test`, scanned): the
   head fires horizontally adjacent dots at 192 dpi. The 192 solid bar is about 40% darker than
   192 1-on/1-off, which matches 96 solid. A 1200 dpi scan of the same page: along the line the
@@ -121,4 +170,7 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
    hard to read (#2).
 3. ~~Reprint the E4419B test record with "Fit to printable area"~~ Done 2026-12-18: with "Fit"
    everything prints (company name, title, PASS badge and column, footer); at 100% it's cropped
-   as in October. Black text is solid; coloured and grey text is still dithered (#2).
+   as in October. Black text is solid; coloured and grey text was still dithered (#2, fixed in
+   1.0.0 and rechecked 2026-12-23).
+- **#11 False "Error" in the queue.** A job queued behind a long page shows Error in Windows but
+  prints normally: judge a job by `%ProgramData%\ThinkJetGpib\bridge.log`, not the queue.

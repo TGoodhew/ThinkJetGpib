@@ -24,6 +24,85 @@ function Run-Setup([string] $arguments, [string] $log) {
     $p = Start-Process -FilePath $setup -ArgumentList "$arguments /LOG=`"$results\$log`"" -Wait -PassThru
     return $p.ExitCode
 }
+# Prints a small page through the driver to a file, as an application would.
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class PrintCheck
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DOCINFO { public int cbSize; public string lpszDocName; public string lpszOutput; public string lpszDatatype; public int fwType; }
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDC(string drv, string dev, string port, IntPtr dm);
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern int StartDoc(IntPtr dc, ref DOCINFO di);
+    [DllImport("gdi32.dll")] static extern int EndDoc(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int StartPage(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern int EndPage(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool PatBlt(IntPtr dc, int x, int y, int w, int h, uint rop);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateBitmap(int w, int h, uint planes, uint bpp, byte[] bits);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateSolidBrush(uint color);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dc, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+    [DllImport("gdi32.dll")] static extern int StretchDIBits(IntPtr dc, int xd, int yd, int wd, int hd, int xs, int ys, int ws, int hs, byte[] bits, byte[] bmi, uint usage, uint rop);
+
+    // Below the black square: a blue (21, 101, 192) shape painted through a mask, the way Acrobat draws
+    // embedded fonts (64 x 32 at 0, 256; the shape is the middle 32 x 16), and a 64 x 32 picture of one
+    // colour (200, 100, 50) at 96, 256.
+    static void DrawMaskAndPicture(IntPtr dc)
+    {
+        var mask = new byte[8 * 32];
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 8; x++) mask[y * 8 + x] = (byte)(y >= 8 && y < 24 && x >= 2 && x < 6 ? 0 : 255);
+        IntPtr mem = CreateCompatibleDC(dc), bmp = CreateBitmap(64, 32, 1, 1, mask), brush = CreateSolidBrush(0xC06515);
+        IntPtr oldBmp = SelectObject(mem, bmp), oldBrush = SelectObject(dc, brush);
+        BitBlt(dc, 0, 256, 64, 32, mem, 0, 0, 0x00B8074A); // PSDPxax: the brush where the mask is black
+        SelectObject(dc, oldBrush); SelectObject(mem, oldBmp);
+        DeleteObject(brush); DeleteObject(bmp); DeleteDC(mem);
+
+        var header = new byte[40]; header[0] = 40; header[4] = 64; header[8] = 32; header[12] = 1; header[14] = 24;
+        var bits = new byte[64 * 3 * 32];
+        for (int i = 0; i < bits.Length; i += 3) { bits[i] = 50; bits[i + 1] = 100; bits[i + 2] = 200; }
+        StretchDIBits(dc, 96, 256, 64, 32, 0, 0, 64, 32, bits, header, 0, 0x00CC0020);
+    }
+
+    // The colour the driver sent for one dot of the page, "r,g,b", or "blank" where it sent nothing.
+    public static string Dot(string file, int px, int py)
+    {
+        byte[] d = System.IO.File.ReadAllBytes(file);
+        int y = 0;
+        for (int i = 0; i + 3 < d.Length; )
+        {
+            if (d[i] != 0x1B || d[i + 1] != (byte)'*') { i++; continue; }
+            int j = i + 3, v = 0;
+            while (j < d.Length && d[j] >= (byte)'0' && d[j] <= (byte)'9') v = v * 10 + d[j++] - '0';
+            if (j >= d.Length) break;
+            char group = (char)d[i + 2], param = (char)d[j++];
+            if (group == 'p' && param == 'Y') y = v;
+            if (group == 'b' && param == 'W')
+            {
+                if (y == py && 3 * px + 2 < v) return d[j + 3 * px] + "," + d[j + 3 * px + 1] + "," + d[j + 3 * px + 2];
+                y++; j += v;
+            }
+            i = j;
+        }
+        return "blank";
+    }
+    public static string ToFile(string printer, string output)
+    {
+        IntPtr dc = CreateDC("WINSPOOL", printer, null, IntPtr.Zero);
+        if (dc == IntPtr.Zero) return "CreateDC failed, error " + Marshal.GetLastWin32Error();
+        try
+        {
+            var di = new DOCINFO { cbSize = Marshal.SizeOf(typeof(DOCINFO)), lpszDocName = "ThinkJetGpib print check", lpszOutput = output };
+            if (StartDoc(dc, ref di) <= 0) return "StartDoc failed, error " + Marshal.GetLastWin32Error();
+            StartPage(dc); PatBlt(dc, 0, 0, 192, 192, 0x00000042); DrawMaskAndPicture(dc); EndPage(dc); EndDoc(dc);
+            return "printed";
+        }
+        finally { DeleteDC(dc); }
+    }
+}
+"@
 $setup = (Get-ChildItem C:\Installer -Filter 'ThinkJetGpib-Setup-*.exe' | Select-Object -First 1).FullName
 $app = "${env:ProgramFiles(x86)}\ThinkJetGpib"
 $data = "$env:ProgramData\ThinkJetGpib"
@@ -51,6 +130,25 @@ try {
     $files = @((Get-PrinterDriver -Name 'HP 2225 ThinkJet (GPIB)' -ErrorAction SilentlyContinue).DependentFiles)
     $inSpool = Test-Path "$env:windir\System32\spool\drivers\x64\3\TJ2225.DLL"
     Check 'install: driver has its font DLL (TJ2225.DLL)' ([bool]($files | Where-Object { $_ -like '*\TJ2225.DLL' }) -or $inSpool) "dependent: $([bool]($files -like '*TJ2225.DLL')), in spool folder: $inSpool"
+    # The sandbox enforces application control: an unsigned TJ2225.DLL makes CreateDC fail (error 4551),
+    # as it would on a PC with Smart App Control, and nothing prints.
+    $spoolDll = "$env:windir\System32\spool\drivers\x64\3\TJ2225.DLL"
+    Check 'install: font DLL is signed' ((Get-AuthenticodeSignature $spoolDll).Status -eq 'Valid') (Get-AuthenticodeSignature $spoolDll).Status
+    $printed = [PrintCheck]::ToFile('HP 2225 ThinkJet', "$results\print-check.prn")
+    # The spooler writes the file after EndDoc returns.
+    foreach ($i in 1..20) { if ((Test-Path "$results\print-check.prn") -and (Get-Item "$results\print-check.prn").Length -gt 0) { break }; Start-Sleep -Seconds 1 }
+    $job = if (Test-Path "$results\print-check.prn") { Get-Content "$results\print-check.prn" -Raw } else { '' }
+    Check 'install: an application can print (to a file)' ($printed -eq 'printed' -and $job -match 'TJLAYOUT') "$printed, $($job.Length) bytes"
+    if ($job) {
+        # Colour mode (issue #2): in 8-bit colour the shape and its background came out swapped.
+        $prn = "$results\print-check.prn"
+        Check 'install: colour is the default, sent as true colour' ($job.Contains("$([char]27)*t24G"))
+        $in = [PrintCheck]::Dot($prn, 32, 272); $out = [PrintCheck]::Dot($prn, 4, 272)
+        Check 'install: a shape drawn through a mask has its own colour' ($in -eq '21,101,192') $in
+        Check 'install: the background of the mask stays white' ($out -in '255,255,255', 'blank') $out
+        $picture = [PrintCheck]::Dot($prn, 128, 272)
+        Check 'install: a picture keeps its colour' ($picture -eq '200,100,50') $picture
+    }
     Check 'install: port' ([bool](Get-PrinterPort -Name 'ThinkJetGpib_127.0.0.1_9100' -ErrorAction SilentlyContinue))
     $svc = Get-Service ThinkJetGpib -ErrorAction SilentlyContinue
     Check 'install: service running' ($svc -and $svc.Status -eq 'Running') "$($svc.Status)"

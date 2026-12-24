@@ -14,7 +14,21 @@ public sealed class LayoutPage
 
     public List<PageChar> Chars { get; } = new();
     public SortedDictionary<int, byte[]> Rows { get; } = new();
-    public bool IsEmpty => Chars.Count == 0 && Rows.Count == 0;
+    /// <summary>Graphics sent in colour, until <see cref="Complete"/> turns them into dots.</summary>
+    public GreyPlane? Grey { get; private set; }
+    public bool IsEmpty => Chars.Count == 0 && Rows.Count == 0 && (Grey is null || Grey.IsEmpty);
+
+    /// <summary>Places a row of colour graphics (red, green, blue bytes) at driver row <paramref name="y"/>
+    /// (1/192 in), starting <paramref name="x"/> dots from the left.</summary>
+    public void AddColourRow(int y, int x, ReadOnlySpan<byte> rgb) => (Grey ??= new GreyPlane()).AddRow(y, x, rgb);
+
+    /// <summary>Halftones any colour graphics into <see cref="Rows"/>.</summary>
+    public void Complete(HalftoneSettings? settings = null)
+    {
+        if (Grey is null) return;
+        foreach (var (row, bits) in Halftoner.Render(Grey, settings)) AddRow(row, 0, bits);
+        Grey = null;
+    }
 
     /// <summary>ORs a row of graphics bits (MSB = leftmost) into dot row <paramref name="y"/>,
     /// starting <paramref name="x"/> dots (1/192 in) from the left.</summary>
@@ -43,13 +57,15 @@ public sealed class LayoutPage
 ///   ESC*p#X  ESC*p#Y      absolute position in 1/192 in (for text, Y is the baseline)
 ///   ESC*b#W data          one 1/192 in graphics row at the current position, then Y moves down 1;
 ///                         each pair of rows is merged into one 1/96 in printer row
+///   ESC*t#G               what the rows hold: 1 = one bit per dot (Windows has dithered them),
+///                         24 = red, green, blue per dot, which <see cref="Halftoner"/> turns into dots
 ///   ESC&amp;k#S  ESC(s#B  ESC&amp;dD  ESC&amp;d@   pitch, bold, underline (the ThinkJet's own commands)
 ///   printable bytes       Roman-8 characters, each advancing X by its pitch
 ///   FF                    end of page
 /// Anything else is skipped. <see cref="PageRenderer"/> then turns each page into commands the
 /// printer can follow.
 /// </summary>
-public sealed class LayoutParser(Stream input)
+public sealed class LayoutParser(Stream input, HalftoneSettings? halftone = null)
 {
     /// <summary>The first bytes of every job the driver sends (its CmdStartDoc).</summary>
     public static readonly byte[] Signature = ThinkJet.Ascii("\x1B%-12345X@TJLAYOUT");
@@ -59,6 +75,7 @@ public sealed class LayoutParser(Stream input)
     private Pitch _pitch = Pitch.Normal;
     private bool _bold, _underline;
     private int _lineFeedRows = ThinkJet.LineFeedRows;
+    private int _bitsPerPixel = 1;
 
     public IEnumerable<LayoutPage> Pages()
     {
@@ -76,6 +93,7 @@ public sealed class LayoutParser(Stream input)
                 case ThinkJet.BoldOn: _bold = true; break;
                 case ThinkJet.BoldOff: _bold = false; break;
                 case ThinkJet.FF:
+                    page.Complete(halftone);
                     yield return page;
                     page = new LayoutPage();
                     _x = _y = 0;
@@ -89,7 +107,11 @@ public sealed class LayoutParser(Stream input)
                     break;
             }
         }
-        if (!page.IsEmpty) yield return page;
+        if (!page.IsEmpty)
+        {
+            page.Complete(halftone);
+            yield return page;
+        }
     }
 
     private void Escape(LayoutPage page)
@@ -141,9 +163,11 @@ public sealed class LayoutParser(Stream input)
             case ('*', 'p', 'Y'): _y = relative ? _y + value : value; break;
             case ('*', 'b', 'W'):
                 byte[] data = ReadExactly(value);
-                page.AddRow(_y / ThinkJet.UnitsPerRow, _x, data);
+                if (_bitsPerPixel == 24) page.AddColourRow(_y, _x, data);
+                else page.AddRow(_y / ThinkJet.UnitsPerRow, _x, data);
                 _y++;
                 break;
+            case ('*', 't', 'G'): _bitsPerPixel = value == 24 ? 24 : 1; break;
             case ('&', 'k', 'S'): if (value is >= 0 and <= 3) _pitch = (Pitch)value; break;
             case ('(', 's', 'B'): _bold = value != 0; break;
             case ('&', 'd', 'D'): _underline = true; break;

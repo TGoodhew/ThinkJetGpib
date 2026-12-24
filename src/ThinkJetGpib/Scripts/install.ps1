@@ -136,6 +136,10 @@ if (-not $keepPort) { Add-PrinterPort -Name $portName -PrinterHostAddress '127.0
 
 Step "Creating printer '$PrinterName'"
 Add-Printer -Name $PrinterName -DriverName $DriverName -PortName $portName
+# Colour is what makes the driver send shades of grey for the bridge to halftone (issue #2):
+# with a monochrome default, Unidrv uses Windows' 1-bit dithering.
+try { Set-PrintConfiguration -PrinterName $PrinterName -Color $true -ErrorAction Stop }
+catch { Write-Warning "Could not make colour the printer's default: $($_.Exception.Message)" }
 
 # ---- 4. Bridge service -------------------------------------------------------------------------
 Step "Installing service '$ServiceName'"

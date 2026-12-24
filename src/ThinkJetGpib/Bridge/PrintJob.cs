@@ -13,14 +13,14 @@ public static class PrintJob
         byte[] head = ReadUpTo(input, LayoutParser.Signature.Length);
         Stream whole = new PrefixedStream(head, input);
         translated = head.AsSpan().SequenceEqual(LayoutParser.Signature);
-        return translated ? new PagedStream(Translate(whole)) : whole;
+        return translated ? new PagedStream(Translate(whole, config)) : whole;
     }
 
-    private static IEnumerable<byte[]> Translate(Stream job)
+    private static IEnumerable<byte[]> Translate(Stream job, BridgeConfig config)
     {
         var renderer = new PageRenderer();
         yield return renderer.JobStart();
-        foreach (LayoutPage page in new LayoutParser(job).Pages())
+        foreach (LayoutPage page in new LayoutParser(job, config.Halftone).Pages())
             yield return renderer.Render(page);
     }
 

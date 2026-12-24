@@ -4,10 +4,13 @@
 
 .DESCRIPTION
     1. Runs the unit tests (unless -SkipTests).
-    2. Publishes ThinkJetGpib.exe, Release win-x86, self-contained single file, stamped with -Version, into
-       dist\installer-stage, and checks the exe says it is that version.
-    3. Signs it (Sign-OwnFiles.ps1), when there is a signing script.
-    4. Compiles packaging\ThinkJetGpib.iss into dist\. Inno Setup signs Setup and the uninstaller it builds
+    2. Generates the driver's font DLL, TJ2225.DLL (packaging\FontDll), into dist\driver-stage and signs it,
+       when there is a signing script: application control policies such as Smart App Control block an
+       unsigned driver DLL, and then nothing prints.
+    3. Publishes ThinkJetGpib.exe, Release win-x86, self-contained single file, stamped with -Version and
+       carrying that DLL, into dist\installer-stage, and checks the exe says it is that version.
+    4. Signs it (Sign-OwnFiles.ps1), when there is a signing script.
+    5. Compiles packaging\ThinkJetGpib.iss into dist\. Inno Setup signs Setup and the uninstaller it builds
        with the same script.
 
     The signing script is given the files to sign, and must sign and timestamp them and fail if it cannot.
@@ -36,6 +39,7 @@ $repo = Split-Path $PSScriptRoot -Parent
 if (-not $OutputDir) { $OutputDir = Join-Path $repo 'dist' }
 $project = Join-Path $repo 'src\ThinkJetGpib\ThinkJetGpib.csproj'
 $stage = Join-Path $OutputDir 'installer-stage'
+$driverStage = Join-Path $OutputDir 'driver-stage'
 
 function Write-Step([string] $text) { Write-Host "==> $text" -ForegroundColor Cyan }
 
@@ -52,10 +56,22 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { throw "tests failed (exit $LASTEXITCODE)" }
 }
 
-# ---- 2. publish -----------------------------------------------------------------------------------
+# ---- 2. font DLL ----------------------------------------------------------------------------------
+Write-Step "Generating TJ2225.DLL -> $driverStage"
+if (Test-Path $driverStage) { Remove-Item -LiteralPath $driverStage -Recurse -Force }
+New-Item -ItemType Directory -Force $driverStage | Out-Null
+$fontDll = Join-Path $driverStage 'TJ2225.DLL'
+& dotnet run --project (Join-Path $PSScriptRoot 'FontDll') -c Release -v q -- $fontDll
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $fontDll)) { throw "generating TJ2225.DLL failed (exit $LASTEXITCODE)" }
+if ($SignScript) {
+    Write-Step 'Signing TJ2225.DLL'
+    & (Join-Path $PSScriptRoot 'Sign-OwnFiles.ps1') -Directory $driverStage -SignScript $SignScript
+}
+
+# ---- 3. publish -----------------------------------------------------------------------------------
 Write-Step "Publishing ThinkJetGpib.exe $Version -> $stage"
 if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-& dotnet publish $project -c Release "-p:Version=$Version" -o $stage --nologo -v q
+& dotnet publish $project -c Release "-p:Version=$Version" "-p:FontDll=$fontDll" -o $stage --nologo -v q
 if ($LASTEXITCODE -ne 0) { throw "publish failed (exit $LASTEXITCODE)" }
 Get-ChildItem $stage -Recurse -Include *.pdb | Remove-Item -Force
 
@@ -69,7 +85,7 @@ $reported = ((Get-Item $exe).VersionInfo.ProductVersion -split '\+')[0]
 if ($reported -ne $Version) { throw "The published ThinkJetGpib.exe says it is '$reported', not $Version." }
 Write-Host ("    ThinkJetGpib.exe {0}: {1:N1} MB" -f $reported, ((Get-Item $exe).Length / 1MB))
 
-# ---- 3. sign --------------------------------------------------------------------------------------
+# ---- 4. sign --------------------------------------------------------------------------------------
 if ($SignScript) {
     Write-Step 'Signing ThinkJetGpib.exe'
     & (Join-Path $PSScriptRoot 'Sign-OwnFiles.ps1') -Directory $stage -SignScript $SignScript
@@ -78,7 +94,7 @@ else {
     Write-Warning 'Not signed: no -SignScript and no THINKJETGPIB_SIGN_SCRIPT.'
 }
 
-# ---- 4. compile -----------------------------------------------------------------------------------
+# ---- 5. compile -----------------------------------------------------------------------------------
 Write-Step 'Compiling the installer'
 $defines = [ordered]@{
     AppVersion  = $Version

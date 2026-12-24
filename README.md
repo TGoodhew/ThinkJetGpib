@@ -33,8 +33,8 @@ No .NET runtime is needed. The installer is self-contained.
 
 Setup then:
 
-- **Generates the driver's font file (TJ2225.DLL)**, then **builds and signs the driver catalog
-  on your PC.** It uses the WDK's Inf2Cat if that's installed, otherwise `New-FileCatalog`. It
+- **Installs the driver's font file (TJ2225.DLL)**, Authenticode-signed when Setup was built,
+  then **builds and signs the driver catalog on your PC.** It uses the WDK's Inf2Cat if that's installed, otherwise `New-FileCatalog`. It
   signs with a certificate it creates on the spot. Only the public certificate is trusted
   (LocalMachine *Root* and *TrustedPublisher*). The private key is deleted right after signing,
   so the certificate can't sign anything else.
@@ -67,6 +67,25 @@ On Letter, Windows then gets the printable area the printer really has: 6.67 × 
 margins of 0.97 in on the left, 0.87 in on the right, 0.69 in at the top and 0.31 in at the
 bottom.
 
+## Colour, grey and shading
+
+The ThinkJet prints only black dots, so anything that isn't black has to be turned into a pattern
+of dots. There are two ways, chosen in the printer's **Printing Preferences**:
+
+- **Colour (the default).** Windows sends the page in colour and the bridge does the shading
+  itself (`Halftoner.cs`). Text, lines and table rules in any colour or grey print **solid
+  black**. Fills, bands and pictures are shaded, with white space kept round any text on them.
+  `DotGain` in `bridge.ini` makes the shading lighter or darker (1.0 to 4.0, default 1.5; higher
+  is lighter).
+- **Black and white.** Windows dithers the page itself, and coloured and grey text prints as faint
+  dots. Under **Advanced → Dithering**, **Solid black, no shading** turns dithering off:
+  everything as dark as about 28% grey or darker prints solid black, and everything lighter prints
+  white. Text stays sharp, but fills and pictures are lost.
+
+If coloured text prints faint, check the colour setting in the program's print dialog: some
+programs choose black and white themselves. (Acrobat's *Print in grayscale* makes no difference:
+its jobs are the same either way.)
+
 ## Uninstall
 
 Use **Settings → Apps → ThinkJet GPIB Printer (HP 2225) → Uninstall**, or run:
@@ -94,15 +113,20 @@ universal printer driver. It gives Windows four **printer fonts**, one per Think
 
 All four can be bold and underlined. Windows lists them as 9 pt fonts; single-spaced, they print
 at the printer's 6 lines per inch. Courier New, Consolas and Lucida Console print in ThinkJet
-12cpi. Everything else (other fonts, pictures, lines) is rendered to a 1-bit bitmap at 192 × 192
-dpi. The bridge merges each pair of rows, so it prints on the ThinkJet's high-density grid of
-192 dpi across by 96 dpi down. Windows sees square pixels, because many applications size
-pictures by the horizontal resolution alone and would stretch them on a 192 × 96 dpi printer.
-The print line is 1280 dots (6.67 in) wide.
+12cpi. Everything else (other fonts, pictures, lines) is rendered to a bitmap at 192 × 192 dpi:
+red, green and blue for each dot in colour mode, which the bridge shades, or one bit per dot in black
+and white (see [Colour, grey and shading](#colour-grey-and-shading)). The bridge merges each
+pair of rows, so it prints on the ThinkJet's high-density grid of 192 dpi across by 96 dpi down.
+Windows sees square pixels, because many applications size pictures by the horizontal resolution
+alone and would stretch them on a 192 × 96 dpi printer. The print line is 1280 dots (6.67 in)
+wide.
 
-The fonts' metrics (UFM files) and the Unicode to Roman-8 table (GTT) are in `TJ2225.DLL`, a
-resource-only DLL that the installer generates (`src/ThinkJetGpib/Driver/`), so the project needs
-no C toolchain. `TJ2225.inf` is a package-aware INF that depends on the inbox Unidrv core driver.
+The fonts' metrics (UFM files), the Unicode to Roman-8 table (GTT) and the "Solid black"
+halftone pattern are in `TJ2225.DLL`, a resource-only DLL that the build generates
+(`src/ThinkJetGpib/Driver/`, `packaging/FontDll/`), so the project needs no C toolchain. The build
+signs it: Smart App Control and other application control policies block an unsigned driver DLL,
+and then nothing prints. `TJ2225.inf` is a package-aware INF that depends on the inbox Unidrv
+core driver.
 
 The ThinkJet can only feed paper forward, and it has no command that moves the head across the
 line, so the driver doesn't talk to it directly. For each page it sends absolute positions, text
@@ -123,6 +147,12 @@ the printer through the NI-VISA C API (`visa32.dll`):
     starting at the top of the text's 12-row cell.
 
   Any other job, such as a file sent with `--print-file`, goes to the printer unchanged.
+- **Shading.** In colour mode each graphics row arrives in true colour (24 bits per dot). The
+  bridge compares each dot with the commonest shade around it: thin features that stand out
+  (text, lines) print solid with white space beside them, white text on a dark area stays white,
+  and the rest is error-diffused onto the printer's grid (`Halftoner.cs`). The mode must not be
+  8-bit: Unidrv's 8-bit palette has white at index 0, where Windows' raster operations expect
+  black, so text drawn through a mask (as Acrobat draws most embedded fonts) comes out inverted.
 - **Chunks.** It writes 1 KB at a time, with EOI asserted only on the job's last byte.
 - **Printer not ready.** If the printer is out of paper or offline, or the GPIB interface is
   unreachable, the job is **held, not failed**. The bridge retries every 3 s from the exact byte
@@ -149,7 +179,7 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 
 | File | Purpose |
 | --- | --- |
-| `%ProgramData%\ThinkJetGpib\bridge.ini` | VISA resource, TCP port, I/O timeout, chunk size, and a folder to save a copy of every job in (`CaptureDir`). Restart the service after editing. |
+| `%ProgramData%\ThinkJetGpib\bridge.ini` | VISA resource, TCP port, I/O timeout, chunk size, how dark shading prints (`DotGain`), and a folder to save a copy of every job in (`CaptureDir`). Restart the service after editing. |
 | `%ProgramData%\ThinkJetGpib\bridge.log` | One line per job, plus waits and errors. Rolls over at 1 MB. |
 
 ## Troubleshooting
@@ -163,6 +193,8 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 | Test the bus without Windows printing | Stop the service, then run `ThinkJetGpib.exe --print-file job.prn` (raw bytes straight to the printer) or `ThinkJetGpib.exe --console` (the bridge in a window, logging to the console). |
 | See exactly what Windows sends | Set `CaptureDir=` in `bridge.ini` and restart the service; each job is saved as it arrives. `ThinkJetGpib.exe --translate job.prn out.prn` writes the ThinkJet commands the bridge makes from it, and `--print-file job.prn` prints it. |
 | Text or tables are cut off at the left and right edges | The print line is 6.67 in, so Windows reports margins of about 0.9 in at each side on Letter. Print wide documents with the app's "Fit to printable area" or "Shrink oversized pages" option (Acrobat, Edge, Chrome). |
+| Coloured or grey text prints as faint dots | The job was printed in black and white. Choose colour in the print dialog, or **Solid black, no shading** (see [Colour, grey and shading](#colour-grey-and-shading)). |
+| Nothing prints, and programs report a printer error | With Smart App Control or another application control policy on, the driver's `TJ2225.DLL` must be signed. Install a release Setup, not one built without a signing script. |
 | Compare 96 and 192 dpi graphics on paper | Stop the service, then run `ThinkJetGpib.exe --density-test`. It prints solid, 1-on/1-off, 2-on/2-off and single-dot bars at both densities. |
 
 ## Build
@@ -177,32 +209,34 @@ packaging\Build-Installer.ps1 -Version 0.2.0 -SignScript C:\path\to\Sign-Files.p
 It runs the tests, publishes `ThinkJetGpib.exe` (self-contained, single file, trimmed), and
 compiles `dist\ThinkJetGpib-Setup-<version>.exe`, about 6 MB.
 
-**Signing.** With `-SignScript`, or `THINKJETGPIB_SIGN_SCRIPT` set, `ThinkJetGpib.exe`, Setup and
-its uninstaller are Authenticode-signed with that script. It is given the file paths, and must sign
-and timestamp them. The signing account and tools stay outside this repository. The build checks
-every signature and fails if one isn't valid. Without a script the build is unsigned, and warns.
-(The driver catalog is a different matter: Setup still builds and signs it on the target PC, as
-described above.)
+**Signing.** With `-SignScript`, or `THINKJETGPIB_SIGN_SCRIPT` set, the driver's `TJ2225.DLL`,
+`ThinkJetGpib.exe`, Setup and its uninstaller are Authenticode-signed with that script. It is
+given the file paths, and must sign and timestamp them. The signing account and tools stay
+outside this repository. The build checks every signature and fails if one isn't valid. Without
+a script the build is unsigned, and warns. (The driver catalog is a different matter: Setup still
+builds and signs it on the target PC, as described above.)
 
 **Testing the installer.** `packaging\Invoke-SandboxTest.ps1` runs the newest `dist` Setup in a
 throwaway Windows Sandbox (no window, about 3 minutes). It checks that Setup stops without NI-VISA,
 then installs with a stand-in `visa32.dll`, upgrades in place with a new address, and uninstalls,
-checking the driver, port, printer, service and certificates at each step.
+checking the driver, port, printer, service and certificates at each step. The sandbox enforces
+application control, so it also checks that the driver DLL is signed and that a program can print
+(to a file).
 
 ## Project layout
 
 ```
 driver/               TJ2225.gpd (Unidrv minidriver), TJ2225.inf
-packaging/            Inno Setup script, Build-Installer.ps1, Sign-OwnFiles.ps1
+packaging/            Inno Setup script, Build-Installer.ps1, Sign-OwnFiles.ps1, FontDll (writes TJ2225.DLL)
 src/ThinkJetGpib/
-  Bridge/             VISA P/Invoke, job pump, page layout, TCP server, Windows service, config, log
-  Driver/             font metrics (UFM, GTT) and the resource DLL that holds them
+  Bridge/             VISA P/Invoke, job pump, page layout, shading, TCP server, Windows service, config, log
+  Driver/             font metrics (UFM, GTT), the halftone pattern, and the resource DLL that holds them
   Printer/            the ThinkJet's pitches, commands and Roman-8 character set
   Setup/              --configure / --unconfigure (Windows configuration)
   Scripts/            install.ps1, uninstall.ps1 (embedded in the exe)
   Program.cs          command-line modes
 tests/                unit tests: job pump, settings, page layout (checked against a model of the
-                      printer), font files (run anywhere, no hardware)
+                      printer), shading, font files (run anywhere, no hardware)
 ```
 
 ## Notes

@@ -21,7 +21,7 @@
     <AssemblyName>ThinkJetGpib</AssemblyName>
     <RootNamespace>ThinkJetGpib</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.2.3</Version>
+    <Version>1.0.0</Version>
     <Product>ThinkJetGpib</Product>
     <Authors>Tony Goodhew</Authors>
     <Copyright>Copyright (c) 2026 Tony Goodhew. MIT License.</Copyright>
@@ -46,6 +46,12 @@
     <EmbeddedResource Include="..\..\driver\TJ2225.gpd" LogicalName="payload/driver/TJ2225.gpd" />
     <EmbeddedResource Include="Scripts\install.ps1" LogicalName="payload/scripts/install.ps1" />
     <EmbeddedResource Include="Scripts\uninstall.ps1" LogicalName="payload/scripts/uninstall.ps1" />
+  </ItemGroup>
+
+  <!-- The signed font DLL, when the build made one (Build-Installer.ps1 -> -p:FontDll=<path>). Without it,
+       configure generates an unsigned one, which application control policies may block. -->
+  <ItemGroup Condition="'$(FontDll)' != ''">
+    <EmbeddedResource Include="$(FontDll)" LogicalName="payload/driver/TJ2225.DLL" />
   </ItemGroup>
 
   <ItemGroup>
