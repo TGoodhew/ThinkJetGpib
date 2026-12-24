@@ -15,6 +15,21 @@ App ──► Windows spooler ──► "HP 2225 ThinkJet (GPIB)" driver ──�
                                                                    lays each page out in ThinkJet commands
 ```
 
+## What it looks like
+
+A full-colour test page, and the same page printed from Acrobat on an HP 2225A at 192 × 96 dpi, then
+scanned. Coloured and grey text prints solid black, and shading becomes patterns of dots.
+
+| Original | Printed on the ThinkJet |
+|:---:|:---:|
+| <img src="docs/images/test-page-original.png" alt="The test page as designed: coloured text, shaded bands, grey steps, colour swatches, lines, a table and a small picture" width="420"> | <img src="docs/images/test-page-thinkjet.jpg" alt="Scan of the same page printed by the ThinkJet in black dots" width="420"> |
+
+A closer look at text on shading, and the grey steps:
+
+| Original | Printed on the ThinkJet |
+|:---:|:---:|
+| <img src="docs/images/test-page-detail-original.png" alt="Detail of the original: text on 5% to 50% grey and dark blue bands, above grey steps from 0% to 50%" width="420"> | <img src="docs/images/test-page-detail-thinkjet.jpg" alt="The same detail scanned from the print: every line of text is readable and the steps darken evenly" width="420"> |
+
 ## Requirements
 
 - 64-bit (x64) Windows 10 or 11
