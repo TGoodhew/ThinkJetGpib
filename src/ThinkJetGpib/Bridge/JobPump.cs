@@ -9,13 +9,14 @@ public interface IPrinterSink : IDisposable
 }
 
 /// <summary>
-/// Copies one print job from the spooler's socket to the printer, chunk by chunk. It reads one
+/// Copies one print job to the printer, chunk by chunk. It reads one
 /// chunk ahead so it knows which chunk is the last one (EOI goes only on that), and opens the
 /// printer only once data actually arrives, so an empty connection never touches the bus.
+/// It stops between chunks once <c>abandon</c> says so.
 /// </summary>
 public static class JobPump
 {
-    public static long Pump(Stream input, Func<IPrinterSink> openSink, int chunkBytes)
+    public static long Pump(Stream input, Func<IPrinterSink> openSink, int chunkBytes, Func<bool>? abandon = null)
     {
         if (chunkBytes < 1) throw new ArgumentOutOfRangeException(nameof(chunkBytes));
 
@@ -31,6 +32,7 @@ public static class JobPump
         {
             int nextLength = input.Read(next, 0, next.Length);
             bool last = nextLength == 0;
+            if (abandon?.Invoke() == true) throw new OperationCanceledException("The job was stopped partway.");
             sink.Write(current.AsSpan(0, currentLength), last);
             total += currentLength;
             if (last) return total;

@@ -75,8 +75,8 @@ public sealed class VisaException(int status, string message) : Exception(messag
 ///
 /// Errors while printing are treated as "printer not ready" (paper out, offline, ENET box down):
 /// the sink keeps the job and retries from the exact byte it reached, every few seconds, until it
-/// succeeds or <c>abandon()</c> says to give up (service stopping, or the spooler dropped the
-/// connection because the job was cancelled). Failing the job instead would leave the spooler to
+/// succeeds or <c>abandon()</c> says to give up (service stopping, or the job cancelled in
+/// Windows). Failing the job instead would leave the spooler to
 /// resend from the middle of a raster row.
 /// </summary>
 public sealed unsafe class VisaPrinterSink : IPrinterSink

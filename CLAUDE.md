@@ -6,7 +6,8 @@ ThinkJet. README.md has the architecture.
 - Test: `dotnet test tests\ThinkJetGpib.Tests` (no hardware, runs anywhere).
 - Build the installer: `packaging\Build-Installer.ps1 [-Version X.Y.Z] -SignScript <path>`
   (or `THINKJETGPIB_SIGN_SCRIPT`). Inno Setup 6. Output `dist\ThinkJetGpib-Setup-<version>.exe`.
-- Test the installer: `packaging\Invoke-SandboxTest.ps1` (Windows Sandbox, headless, ~3 min).
+- Test the installer: `packaging\Invoke-SandboxTest.ps1` (Windows Sandbox, headless, ~6 min;
+  before a release add `-PageSeconds 330`, ~10 min). It needs Visual C++ for the stand-in visa32.dll.
   It runs `wsb exec` as SYSTEM, because the sandbox window never logs on on the dev PC.
 - The printer is at **GPIB0::5::INSTR** (confirmed 2026-12-18: serial poll returns 4, Buffer Empty;
   text sent there prints). The bus has an HP-IB extender, so every address lists as present:
@@ -172,5 +173,15 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
    everything prints (company name, title, PASS badge and column, footer); at 100% it's cropped
    as in October. Black text is solid; coloured and grey text was still dithered (#2, fixed in
    1.0.0 and rechecked 2026-12-23).
-- **#11 False "Error" in the queue.** A job queued behind a long page shows Error in Windows but
-  prints normally: judge a job by `%ProgramData%\ThinkJetGpib\bridge.log`, not the queue.
+- **#11 False "Error" in the queue.** Fixed in 1.0.1. How the Standard TCP/IP port monitor treats a
+  RAW job (Windows Sandbox, 2026-12-23, real spooler, simulated slow printers):
+  - A job it can't finish sending gets Error after 90 s. The printer's `txTimeout` doesn't matter.
+  - After sending, it ends its side of the connection and keeps the job in the queue until the
+    printer closes. If it hears nothing it drops the job after 120 s. If the printer sends
+    something now and then (every 1 s or 30 s) it waits 300 s, then resets the connection. That
+    matches `TcpAckTimeout`, a machine-wide setting, which the bridge reads but doesn't change.
+  - Cancelling resets the connection, which only shows when the bridge sends something, up to 5 s
+    later. Giving up at 300 s looks the same: only the time tells them apart (`JobReceiver`).
+    Get this wrong and good pages over 300 s are thrown away.
+  - So a job can leave the queue while it still prints: judge it by
+    `%ProgramData%\ThinkJetGpib\bridge.log`, not the queue.

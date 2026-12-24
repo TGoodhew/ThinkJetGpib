@@ -12,14 +12,24 @@
 
     Needs Windows Sandbox with its command line, wsb.exe (Windows 11 24H2 and later).
 
+    The print queue checks need a stand-in visa32.dll (packaging\FakeVisa), compiled here with Visual C++.
+    -PageSeconds is how long its slow page takes: over 90 s to catch the false Error of issue #11, and
+    over 300 s, for a release, to see a page through after Windows stops waiting for it. The sandbox
+    won't load an unsigned DLL, so the stand-in is signed with -SignScript, as Build-Installer.ps1 does;
+    it stays in dist\sandbox.
+
 .EXAMPLE
     ./packaging/Invoke-SandboxTest.ps1
+.EXAMPLE
+    ./packaging/Invoke-SandboxTest.ps1 -PageSeconds 330
 #>
 [CmdletBinding()]
 param(
     [string] $Setup = (Get-ChildItem (Join-Path (Split-Path $PSScriptRoot -Parent) 'dist') -Filter 'ThinkJetGpib-Setup-*.exe' -ErrorAction SilentlyContinue |
                        Sort-Object LastWriteTime | Select-Object -Last 1).FullName,
-    [int] $TimeoutMinutes = 15
+    [int] $PageSeconds = 110,
+    [string] $SignScript = $env:THINKJETGPIB_SIGN_SCRIPT,
+    [int] $TimeoutMinutes = 20
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +42,27 @@ $results = Join-Path $root ('results-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Force $kit, $results | Out-Null
 Get-ChildItem $kit -File | Remove-Item -Force
 Copy-Item -LiteralPath $Setup, (Join-Path $PSScriptRoot 'test-in-sandbox.ps1') -Destination $kit
+Set-Content -LiteralPath (Join-Path $kit 'page-seconds.txt') $PageSeconds
+
+# The stand-in visa32.dll: 32-bit, no runtime DLLs needed.
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath }
+if (-not $vs) { throw 'Visual C++ was not found. The print queue checks need it to build packaging\FakeVisa.' }
+$fake = Join-Path $root 'fake-visa'
+New-Item -ItemType Directory -Force $fake | Out-Null
+$source = Join-Path $PSScriptRoot 'FakeVisa'
+$script = Join-Path $fake 'build.cmd'
+Set-Content -LiteralPath $script @(
+    "@call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64_x86 || exit /b 1"
+    "@cl /nologo /O2 /MT /LD /D_CRT_SECURE_NO_WARNINGS `"/Fo$fake\\`" `"/Fe$fake\visa32.dll`" `"$source\visa32.c`" /link `"/DEF:$source\visa32.def`"")
+$output = & cmd.exe /c $script 2>&1
+if ($LASTEXITCODE -ne 0) { throw "Building the stand-in visa32.dll failed:`n$($output -join "`n")" }
+if ($SignScript) {
+    & $SignScript (Join-Path $fake 'visa32.dll') | Out-Null
+    if ((Get-AuthenticodeSignature (Join-Path $fake 'visa32.dll')).Status -ne 'Valid') { throw 'Signing the stand-in visa32.dll failed.' }
+}
+else { Write-Warning 'No -SignScript: the sandbox may block the unsigned stand-in visa32.dll, and the queue checks then fail.' }
+Copy-Item (Join-Path $fake 'visa32.dll') (Join-Path $kit 'fake-visa32.dll')
 
 $config = @"
 <Configuration>

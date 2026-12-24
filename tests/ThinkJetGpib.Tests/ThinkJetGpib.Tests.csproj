@@ -16,6 +16,9 @@
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\Halftoner.cs" Link="Bridge\Halftoner.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\PrintJob.cs" Link="Bridge\PrintJob.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Bridge\DensityTest.cs" Link="Bridge\DensityTest.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\BridgeServer.cs" Link="Bridge\BridgeServer.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\JobReceiver.cs" Link="Bridge\JobReceiver.cs" />
+    <Compile Include="..\..\src\ThinkJetGpib\Bridge\Log.cs" Link="Bridge\Log.cs" />
     <Compile Include="..\..\src\ThinkJetGpib\Printer\*.cs" Link="Printer\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\ThinkJetGpib\Driver\*.cs" Link="Driver\%(Filename)%(Extension)" />
   </ItemGroup>
