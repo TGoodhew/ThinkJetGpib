@@ -15,7 +15,7 @@ public sealed class BridgeService : ServiceBase
         try
         {
             var config = BridgeConfig.Load(BridgeConfig.DefaultPath);
-            _server = new BridgeServer(config);
+            _server = WindowsBridge.Create(config);
             _server.Start();
         }
         catch (Exception ex)

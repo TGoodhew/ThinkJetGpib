@@ -168,12 +168,20 @@ the printer through the NI-VISA C API (`visa32.dll`):
   and the rest is error-diffused onto the printer's grid (`Halftoner.cs`). The mode must not be
   8-bit: Unidrv's 8-bit palette has white at index 0, where Windows' raster operations expect
   black, so text drawn through a mask (as Acrobat draws most embedded fonts) comes out inverted.
+- **Queueing.** Every job is received as soon as Windows sends it (`JobReceiver.cs`), into a
+  temporary file, and jobs print one at a time in order. A job that Windows can't finish sending
+  shows "Error" after 90 s, although nothing is wrong. While a job waits or prints, the bridge
+  sends Windows a byte every second, which keeps the job in the Windows queue for up to 5 minutes
+  after it was sent.
 - **Chunks.** It writes 1 KB at a time, with EOI asserted only on the job's last byte.
 - **Printer not ready.** If the printer is out of paper or offline, or the GPIB interface is
   unreachable, the job is **held, not failed**. The bridge retries every 3 s from the exact byte
   it reached, so the page continues cleanly once the printer is ready.
-- **Cancelled jobs.** Cancelling the job in Windows makes the bridge drop it and send the printer
-  a Device Clear.
+- **Cancelled jobs.** Cancelling a job in Windows makes the bridge drop it, within a few seconds. If
+  it was printing, the bridge sends a Device Clear: the printer stops, empties its buffer and
+  feeds the rest of the page out. A job that has left the Windows queue (see Queueing) can't be
+  cancelled there: restart the "ThinkJet GPIB Print Bridge" service, which drops every job it
+  holds.
 
 The process is 32-bit, to match the 32-bit NI-VISA .NET stack this was developed alongside.
 Calling the C API directly means there are no VISA.NET assembly versions to track.
@@ -202,6 +210,7 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 | Symptom | What to check |
 | --- | --- |
 | Job stays "Printing" and nothing comes out | `bridge.log`. The printer is probably off, offline or out of paper, or the GPIB interface is unreachable. The job resumes when the printer is ready. |
+| A long page leaves the Windows queue before it finishes | Normal. Windows stops waiting 5 minutes after sending a job. The bridge has all of it and keeps printing; `bridge.log` gets a line when it's done. |
 | Setup fails at `pnputil` or `Add-PrinterDriver` | `%ProgramData%\ThinkJetGpib\setup.log` has the details. Install the Windows Driver Kit so setup uses Inf2Cat, then run setup again. *Windows protected print mode* blocks all third-party drivers. Setup reports it if it's on. |
 | Pages start too high or too low, or print across the perforation | Set top of form again with the perforation just above the pinch rollers (see [Loading paper](#loading-paper)). |
 | A4 pages drift down the paper | The 2225's form feed uses its own form length (11 in by default). Set the printer's form length to A4, or print on Letter. |
@@ -232,11 +241,14 @@ a script the build is unsigned, and warns. (The driver catalog is a different ma
 builds and signs it on the target PC, as described above.)
 
 **Testing the installer.** `packaging\Invoke-SandboxTest.ps1` runs the newest `dist` Setup in a
-throwaway Windows Sandbox (no window, about 3 minutes). It checks that Setup stops without NI-VISA,
+throwaway Windows Sandbox (no window, about 6 minutes). It checks that Setup stops without NI-VISA,
 then installs with a stand-in `visa32.dll`, upgrades in place with a new address, and uninstalls,
 checking the driver, port, printer, service and certificates at each step. The sandbox enforces
 application control, so it also checks that the driver DLL is signed and that a program can print
-(to a file).
+(to a file). It also prints through
+the real Windows queue to a slow stand-in printer (`packaging/FakeVisa`, built with Visual C++):
+jobs waiting behind a long page, a cancelled job, and a job sent while paper is out. Before a
+release, `-PageSeconds 330` makes the page outlast Windows' 5-minute wait.
 
 ## Project layout
 

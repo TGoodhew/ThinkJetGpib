@@ -8,7 +8,7 @@ public static class Log
     private static readonly object Gate = new();
     public static bool EchoToConsole { get; set; }
 
-    public static string FilePath => Path.Combine(BridgeConfig.DataDir, "bridge.log");
+    public static string FilePath { get; internal set; } = Path.Combine(BridgeConfig.DataDir, "bridge.log");
 
     public static void Info(string message) => Write("INFO ", message);
     public static void Error(string message) => Write("ERROR", message);
@@ -21,10 +21,11 @@ public static class Log
             if (EchoToConsole) Console.WriteLine(line);
             try
             {
-                Directory.CreateDirectory(BridgeConfig.DataDir);
+                string directory = Path.GetDirectoryName(FilePath)!;
+                Directory.CreateDirectory(directory);
                 var file = new FileInfo(FilePath);
                 if (file.Exists && file.Length > MaxBytes)
-                    File.Move(FilePath, Path.Combine(BridgeConfig.DataDir, "bridge.1.log"), overwrite: true);
+                    File.Move(FilePath, Path.Combine(directory, "bridge.1.log"), overwrite: true);
                 File.AppendAllText(FilePath, line + Environment.NewLine);
             }
             catch (Exception) { /* logging must never take the bridge down */ }

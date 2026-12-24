@@ -7,7 +7,9 @@
      opening the printer only warns), a silent install must set up the driver, port, printer, service
      and certificate.
   3. Running Setup again with another address must upgrade in place.
-  4. Uninstalling must leave nothing behind.
+  4. With a slow stand-in printer (packaging\FakeVisa), jobs waiting behind a long page must never show
+     Error, and must print in order; a cancelled job must stop; a job must wait while paper is out.
+  5. Uninstalling must leave nothing behind.
   Writes C:\Results\summary.txt (one PASS/FAIL line per check), then shuts the sandbox down.
 #>
 $ErrorActionPreference = 'Continue'
@@ -103,6 +105,35 @@ public static class PrintCheck
     }
 }
 "@
+# Sends text to a printer's queue unchanged, as one RAW job.
+Add-Type -TypeDefinition @"
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class RawPrint
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DOC_INFO_1 { public string pDocName; public string pOutputFile; public string pDatatype; }
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool OpenPrinter(string name, out IntPtr h, IntPtr defaults);
+    [DllImport("winspool.drv")] static extern bool ClosePrinter(IntPtr h);
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)] static extern int StartDocPrinter(IntPtr h, int level, ref DOC_INFO_1 di);
+    [DllImport("winspool.drv", SetLastError = true)] static extern bool WritePrinter(IntPtr h, byte[] data, int count, out int written);
+    [DllImport("winspool.drv", SetLastError = true)] static extern bool EndDocPrinter(IntPtr h);
+    public static void Send(string printer, string name, string text)
+    {
+        IntPtr h; int written;
+        byte[] data = System.Text.Encoding.ASCII.GetBytes(text);
+        if (!OpenPrinter(printer, out h, IntPtr.Zero)) throw new Win32Exception();
+        try
+        {
+            var di = new DOC_INFO_1 { pDocName = name, pDatatype = "RAW" };
+            if (StartDocPrinter(h, 1, ref di) == 0) throw new Win32Exception();
+            if (!WritePrinter(h, data, data.Length, out written) || !EndDocPrinter(h)) throw new Win32Exception();
+        }
+        finally { ClosePrinter(h); }
+    }
+}
+"@
 $setup = (Get-ChildItem C:\Installer -Filter 'ThinkJetGpib-Setup-*.exe' | Select-Object -First 1).FullName
 $app = "${env:ProgramFiles(x86)}\ThinkJetGpib"
 $data = "$env:ProgramData\ThinkJetGpib"
@@ -177,7 +208,63 @@ try {
     $pkgs = @((& pnputil /enum-drivers) | Select-String -Pattern ':\s*tj2225\.inf\s*$')
     Check 'upgrade: one driver package in the store' ($pkgs.Count -eq 1) "$($pkgs.Count)"
 
-    # ---- 4. uninstall
+    # ---- 4. the print queue (issue #11), with raw jobs through the real spooler
+    $queue = 'HP 2225 ThinkJet'
+    $printedFile = "$results\printed.bin"
+    function Printed {
+        if (-not (Test-Path $printedFile)) { return '' }
+        # Shared, so that it never gets in the stand-in printer's way.
+        $file = New-Object IO.FileStream($printedFile, 'Open', 'Read', 'ReadWrite, Delete')
+        try { (New-Object IO.StreamReader($file, [Text.Encoding]::ASCII)).ReadToEnd() } finally { $file.Dispose() }
+    }
+    function Wait-For([scriptblock] $condition, [int] $seconds) {
+        $until = (Get-Date).AddSeconds($seconds)
+        while ((Get-Date) -lt $until) { if (& $condition) { return $true }; Start-Sleep -Milliseconds 500 }
+        return [bool](& $condition)
+    }
+    Stop-Service ThinkJetGpib -Force
+    Copy-Item C:\Installer\fake-visa32.dll "$env:windir\SysWOW64\visa32.dll" -Force
+    Set-Content "$results\fake-ms.txt" 1000   # a second for each 1 KB
+    Start-Service ThinkJetGpib
+    $pageSeconds = [int](Get-Content C:\Installer\page-seconds.txt)
+
+    [RawPrint]::Send($queue, 'cancelled', ('x' * 200KB))
+    [RawPrint]::Send($queue, 'after', '[4]')
+    if (-not (Wait-For { Printed } 20)) { Copy-Item "$data\bridge.log" "$results\bridge.log"; throw 'Nothing reached the stand-in printer; see bridge.log' }
+    $started = Wait-For { (Printed).Length -ge 3KB } 30
+    Get-PrintJob -PrinterName $queue | Where-Object DocumentName -eq 'cancelled' | Remove-PrintJob
+    $next = Wait-For { (Printed).EndsWith('[4]') } 30
+    $text = Printed
+    Check 'queue: a cancelled job stops, the printer is cleared, and the next job prints' ($started -and $next -and $text -match '^x+<CLEAR>\[4\]$' -and $text.Length -lt 40KB) "$($text.Length) bytes"
+
+    Remove-Item $printedFile
+    Set-Content "$results\paper-out.txt" ''
+    [RawPrint]::Send($queue, 'held', '[5]')
+    Start-Sleep -Seconds 12
+    $early = Printed
+    Remove-Item "$results\paper-out.txt"
+    $held = Wait-For { (Printed) -eq '[5]' } 20
+    Check 'queue: a job sent while paper is out waits, then prints' ($early -eq '' -and $held) "before: '$early', after: '$(Printed)'"
+
+    Remove-Item $printedFile
+    [RawPrint]::Send($queue, 'long page', '[1' + ('.' * ($pageSeconds * 1024 - 3)) + ']')
+    [RawPrint]::Send($queue, 'second', '[2]')
+    [RawPrint]::Send($queue, 'third', '[3]')
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $errors = @(); $last = ''
+    while ($clock.Elapsed.TotalSeconds -lt $pageSeconds + 60) {
+        $jobs = @(Get-PrintJob -PrinterName $queue -ErrorAction SilentlyContinue)
+        $now = ($jobs | ForEach-Object { "$($_.DocumentName): $($_.JobStatus)" }) -join '; '
+        if ($now -ne $last) { Write-Host ('{0,6:F1} s  {1}' -f $clock.Elapsed.TotalSeconds, $now); $last = $now }
+        $errors += @($jobs | Where-Object { "$($_.JobStatus)" -match 'Error' } | ForEach-Object DocumentName)
+        if ((Printed).EndsWith('[3]') -and -not $jobs) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    Check "queue: no Error behind a $pageSeconds s page" ($errors.Count -eq 0 -and $clock.Elapsed.TotalSeconds -ge $pageSeconds - 5) (($errors | Select-Object -Unique) -join ', ')
+    $text = Printed
+    Check 'queue: all three jobs print whole and in order' ($text -match '^\[1\.+\]\[2\]\[3\]$' -and $text.Length -eq $pageSeconds * 1024 + 6) "$($text.Length) bytes"
+    Copy-Item "$data\bridge.log" "$results\bridge.log"
+
+    # ---- 5. uninstall
     $uninstaller = "$app\unins000.exe"
     Start-Process $uninstaller -ArgumentList "$silent /LOG=`"$results\uninstall.log`"" -Wait
     # The uninstaller hands over to a copy of itself in %TEMP%; wait for that to finish too.

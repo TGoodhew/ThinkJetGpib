@@ -1,0 +1,9 @@
+LIBRARY visa32
+EXPORTS
+    viOpenDefaultRM
+    viOpen
+    viClose
+    viSetAttribute
+    viClear
+    viStatusDesc
+    viWrite

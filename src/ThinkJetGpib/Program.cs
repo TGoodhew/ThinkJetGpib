@@ -77,7 +77,7 @@ internal static class Program
     private static int RunConsole()
     {
         Log.EchoToConsole = true;
-        var server = new BridgeServer(BridgeConfig.Load(BridgeConfig.DefaultPath));
+        var server = WindowsBridge.Create(BridgeConfig.Load(BridgeConfig.DefaultPath));
         server.Start();
         Console.WriteLine("Running. Press Ctrl+C to stop. (Stop the service first, or the port will be in use.)");
         using var done = new ManualResetEventSlim();
