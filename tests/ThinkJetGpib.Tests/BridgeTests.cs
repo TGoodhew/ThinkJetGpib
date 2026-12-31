@@ -85,6 +85,19 @@ public class BridgeConfigTests
         var c = BridgeConfig.Parse(Array.Empty<string>());
         Assert.Equal("GPIB0::5::INSTR", c.Resource);
         Assert.Equal(9100, c.Port);
+        Assert.False(c.ListenOnly); // also what a bridge.ini from before 1.2 gets
+    }
+
+    [Fact]
+    public void RejectsAListenOnlyThatIsNotTrueOrFalse() =>
+        Assert.Throws<FormatException>(() => BridgeConfig.Parse(new[] { "ListenOnly=maybe" }));
+
+    [Fact]
+    public void TheDataResetOutlastsADotRowCutShort()
+    {
+        byte[] reset = ThinkJetGpib.Printer.ThinkJet.ResetAfterPartialJob;
+        Assert.All(reset[..160], b => Assert.Equal(0, b)); // the longest row, none of it sent
+        Assert.Equal(new byte[] { 0x1B, (byte)'E' }, reset[160..]);
     }
 
     [Fact]
@@ -97,10 +110,11 @@ public class BridgeConfigTests
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".ini");
         try
         {
-            new BridgeConfig { Resource = "GPIB0::12::INSTR", Port = 9123 }.Save(path);
+            new BridgeConfig { Resource = "GPIB0::12::INSTR", Port = 9123, ListenOnly = true }.Save(path);
             var c = BridgeConfig.Load(path);
             Assert.Equal("GPIB0::12::INSTR", c.Resource);
             Assert.Equal(9123, c.Port);
+            Assert.True(c.ListenOnly);
         }
         finally { File.Delete(path); }
     }

@@ -8,7 +8,8 @@ namespace ThinkJetGpib;
 /// <summary>
 /// ThinkJetGpib.exe is installed by ThinkJetGpib-Setup-&lt;version&gt;.exe (Inno Setup, packaging/), which
 /// runs --configure after copying the files and --unconfigure when uninstalling. The modes:
-///   --configure [--address N | --resource R] [--port P] [--test-page|--no-test-page] [--quiet]
+///   --configure [--address N | --resource R] [--listen-only|--no-listen-only] [--port P]
+///               [--test-page|--no-test-page] [--quiet]
 ///                   install the driver, port, printer and bridge service (again: it replaces them)
 ///   --unconfigure [--quiet]   remove them, the signing certificate and the settings
 ///   --check                   is NI-VISA there? 0 yes, 3 no (Setup asks before installing)
@@ -46,6 +47,7 @@ internal static class Program
             {
                 Address = IntValue(args, "--address"),
                 Resource = Value(args, "--resource"),
+                ListenOnly = Has(args, "--listen-only") ? true : Has(args, "--no-listen-only") ? false : null,
                 Port = IntValue(args, "--port"),
                 TestPage = Has(args, "--test-page") ? true : Has(args, "--no-test-page") ? false : null,
                 Quiet = Has(args, "--quiet"),
@@ -131,6 +133,7 @@ internal static class Program
 
             ThinkJetGpib.exe --configure             set up the driver, printer and service again
               --address N | --resource GPIB0::N::INSTR | --port 9100
+              --listen-only | --no-listen-only   is the printer's Listen Always switch on?
               --test-page | --no-test-page | --quiet
             ThinkJetGpib.exe --unconfigure [--quiet] remove the printer, driver, service and certificate
             ThinkJetGpib.exe --console               run the bridge in this window (stop the service first)

@@ -35,7 +35,8 @@ A closer look at text on shading, and the grey steps:
 - 64-bit (x64) Windows 10 or 11
 - NI-VISA and NI-488.2, plus a GPIB interface NI-VISA can reach. Developed with an NI
   GPIB-ENET/1000.
-- An HP 2225 ThinkJet with the HP-IB interface, at a known primary address (the default here is 5)
+- An HP 2225 ThinkJet with the HP-IB interface, at a known primary address (the default here is 5),
+  or set to [listen only](#listen-only-printers)
 
 No .NET runtime is needed. The installer is self-contained.
 
@@ -44,7 +45,8 @@ No .NET runtime is needed. The installer is self-contained.
 1. Download `ThinkJetGpib-Setup-<version>.exe` from [Releases](../../releases), or [build it](#build).
 2. Run it and accept the UAC prompt. Setup stops with a link to NI's downloads if NI-VISA isn't
    installed.
-3. Enter the printer's GPIB address. Choose whether to print a Windows test page at the end.
+3. Enter the printer's GPIB address, and tick the box if the printer is set to
+   [listen only](#listen-only-printers). Choose whether to print a Windows test page at the end.
 
 Setup then:
 
@@ -59,7 +61,7 @@ Setup then:
   as LocalSystem, and restarts itself on failure.
 - **Registers an entry in Settings → Apps → Installed apps.**
 
-Running setup again upgrades in place and offers the address already in use.
+Running setup again upgrades in place and offers the address and listen only setting already in use.
 
 Setup writes what it did to `%ProgramData%\ThinkJetGpib\setup.log`. If it can't set up the
 printer, it says so and shows the end of that log.
@@ -70,6 +72,25 @@ up; see `setup.log`):
 ```
 ThinkJetGpib-Setup-0.1.0.exe /VERYSILENT /SUPPRESSMSGBOXES /ADDRESS=5 /MERGETASKS="!testpage"
 ```
+
+Add `/LISTENONLY=1` if the printer is set to listen only.
+
+## Listen only printers
+
+Some instruments print straight to the ThinkJet and need its **Listen Always** switch on (the
+HP 5371A and Tektronix 2430A, for example). The printer then ignores its address switches and prints
+all data sent on the bus. To print from Windows as well, without changing the switch each time:
+
+- Tick **The printer is set to listen only** in Setup, or set `ListenOnly=true` in `bridge.ini` and
+  restart the service.
+- Enter a GPIB address that **no instrument on the bus uses**. The printer doesn't need it, but the PC
+  has to send to some address, and an instrument there would receive the print data too.
+- Don't use the bus for anything else while a page prints. The printer also prints whatever the PC
+  and the instruments send each other.
+
+When you cancel a job in this mode, the bridge resets the printer with `ESC E` instead of a Device
+Clear. The printer first prints what it already has in its buffer. The printer reads its switches only
+when it's turned on, so turn it off and on after changing one.
 
 ## Loading paper
 
@@ -202,7 +223,7 @@ or rebuild the printer without Setup, run `ThinkJetGpib.exe --configure` from an
 
 | File | Purpose |
 | --- | --- |
-| `%ProgramData%\ThinkJetGpib\bridge.ini` | VISA resource, TCP port, I/O timeout, chunk size, how dark shading prints (`DotGain`), and a folder to save a copy of every job in (`CaptureDir`). Restart the service after editing. |
+| `%ProgramData%\ThinkJetGpib\bridge.ini` | VISA resource, whether the printer is set to listen only (`ListenOnly`), TCP port, I/O timeout, chunk size, how dark shading prints (`DotGain`), and a folder to save a copy of every job in (`CaptureDir`). Restart the service after editing. |
 | `%ProgramData%\ThinkJetGpib\bridge.log` | One line per job, plus waits and errors. Rolls over at 1 MB. |
 
 ## Troubleshooting

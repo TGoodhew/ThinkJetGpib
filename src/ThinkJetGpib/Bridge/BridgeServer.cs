@@ -46,7 +46,7 @@ public sealed class BridgeServer
         _acceptThread.Start();
         _printThread.Start();
         Log.Info($"Listening on 127.0.0.1:{Port}, printing to {_config.Resource} " +
-                 $"(timeout {_config.TimeoutMs} ms, {_config.ChunkBytes}-byte chunks).");
+                 $"({(_config.ListenOnly ? "listen only, " : "")}timeout {_config.TimeoutMs} ms, {_config.ChunkBytes}-byte chunks).");
     }
 
     public void Stop()
@@ -101,7 +101,7 @@ public sealed class BridgeServer
             if (received.Cancelled) Log.Info($"Job cancelled in Windows{(reachedPrinter ? $" after {timer.Elapsed.TotalSeconds:F1} s of printing" : " before it printed")}.");
             else Log.Error($"Job abandoned after {timer.Elapsed.TotalSeconds:F1} s: {ex.Message}");
             if (!reachedPrinter) return;
-            // Device Clear stops the printer, empties its buffer and feeds the rest of the page out
+            // Device Clear (ESC E in listen only) stops the printer, empties its buffer and feeds the rest of the page out
             // (Reference Manual, "Resets"), so the next job starts on a new page.
             try { _clearPrinter(); }
             catch (Exception) { /* the bus may be the thing that failed */ }

@@ -40,6 +40,8 @@ public sealed class Installer(SetupOptions options)
         var existing = BridgeConfig.Load(BridgeConfig.DefaultPath);
         var config = existing;
         config.Resource = ChooseResource(existing.Resource);
+        config.ListenOnly = options.ListenOnly
+            ?? (options.Quiet ? existing.ListenOnly : AskYesNo("Is the printer's Listen Always (listen only) switch on?", existing.ListenOnly));
         if (options.Port is int port) config.Port = port;
 
         CheckResource(config.Resource);
@@ -74,7 +76,7 @@ public sealed class Installer(SetupOptions options)
 
         Banner("Configured");
         Say("Printer:  HP 2225 ThinkJet");
-        Say($"Resource: {config.Resource}");
+        Say($"Resource: {config.Resource}{(config.ListenOnly ? " (printer in listen only)" : "")}");
         Say("Service:  ThinkJet GPIB Print Bridge");
         Say($"Log:      {Log.FilePath}");
         Pause();
@@ -305,6 +307,8 @@ public sealed record SetupOptions
 {
     public int? Address { get; init; }
     public string? Resource { get; init; }
+    /// <summary>Null keeps the current setting, or asks.</summary>
+    public bool? ListenOnly { get; init; }
     public int? Port { get; init; }
     public bool? TestPage { get; init; }
     public bool Quiet { get; init; }

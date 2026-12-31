@@ -13,6 +13,7 @@
 ;
 ; Command line (as well as Inno Setup's own /SILENT, /VERYSILENT, /LOG=...):
 ;   /ADDRESS=5                the printer's GPIB primary address; the page is skipped when this is given
+;   /LISTENONLY=1             the printer's Listen Always switch is on (0: off; left out: as it was, or off)
 ;   /MERGETASKS="!testpage"   no Windows test page at the end
 
 #ifndef AppVersion
@@ -91,6 +92,7 @@ const
 
 var
   AddressPage: TInputQueryWizardPage;
+  ListenOnlyBox: TNewCheckBox;
   ConfigureOutput, Warnings: String;
   ConfigureFailed: Boolean;
 
@@ -153,6 +155,18 @@ begin
   end;
 end;
 
+{ ListenOnly in the current bridge.ini, so an upgrade keeps it. }
+function ExistingListenOnly: Boolean;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+begin
+  Result := False;
+  if not LoadStringsFromFile(DataDir + '\bridge.ini', Lines) then Exit;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    if CompareText(Trim(Lines[I]), 'ListenOnly=true') = 0 then Result := True;
+end;
+
 function Address: String;
 begin
   Result := Trim(AddressPage.Values[0]);
@@ -169,6 +183,7 @@ end;
 procedure InitializeWizard;
 var
   Initial: String;
+  Note: TNewStaticText;
 begin
   Initial := Trim(ExpandConstant('{param:ADDRESS|}'));
   if Initial = '' then
@@ -182,6 +197,29 @@ begin
     'or by running Setup again.');
   AddressPage.Add('GPIB primary address (0 to 30):', False);
   AddressPage.Values[0] := Initial;
+
+  ListenOnlyBox := TNewCheckBox.Create(AddressPage);
+  ListenOnlyBox.Parent := AddressPage.Surface;
+  ListenOnlyBox.Top := AddressPage.Edits[0].Top + AddressPage.Edits[0].Height + ScaleY(10);
+  ListenOnlyBox.Width := AddressPage.SurfaceWidth;
+  ListenOnlyBox.Height := ScaleY(17);
+  ListenOnlyBox.Caption := 'The printer is set to &listen only (its Listen Always switch is on)';
+  Initial := Trim(ExpandConstant('{param:LISTENONLY|}'));
+  if Initial = '' then
+    ListenOnlyBox.Checked := ExistingListenOnly
+  else
+    ListenOnlyBox.Checked := Initial = '1';
+
+  Note := TNewStaticText.Create(AddressPage);
+  Note.Parent := AddressPage.Surface;
+  Note.Left := ScaleX(17);
+  Note.Top := ListenOnlyBox.Top + ListenOnlyBox.Height + ScaleY(2);
+  Note.Width := AddressPage.SurfaceWidth - Note.Left;
+  Note.AutoSize := False;
+  Note.WordWrap := True;
+  Note.Caption := 'It then has no address of its own. Enter any address that no instrument on the bus uses; ' +
+    'the PC needs one to send to.';
+  Note.AdjustHeight;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -269,6 +307,10 @@ var
   Code: Integer;
 begin
   Params := '--configure --quiet --address ' + Address;
+  if ListenOnlyBox.Checked then
+    Params := Params + ' --listen-only'
+  else
+    Params := Params + ' --no-listen-only';
   if WizardIsTaskSelected('testpage') then
     Params := Params + ' --test-page'
   else
@@ -312,8 +354,12 @@ begin
     Summary := 'The printer is NOT set up: see ' + DataDir + '\setup.log, fix the cause and run Setup again.'
   else
   begin
-    Summary := 'The printer "HP 2225 ThinkJet" is ready, at GPIB address ' + Address + '.' + #13#10 +
-      'Settings and log: ' + DataDir;
+    Summary := 'The printer "HP 2225 ThinkJet" is ready, ';
+    if ListenOnlyBox.Checked then
+      Summary := Summary + 'in listen only mode (the PC sends to GPIB address ' + Address + ').'
+    else
+      Summary := Summary + 'at GPIB address ' + Address + '.';
+    Summary := Summary + #13#10 + 'Settings and log: ' + DataDir;
     if Warnings <> '' then
       Summary := Summary + #13#10 + Warnings;
   end;
