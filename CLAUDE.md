@@ -188,3 +188,9 @@ the Reference Manual, the graphics pages (3-3 to 3-5) and Appendix A are scans w
     pages whole, each on its own sheet. 1.1.0 is the same code as 1.0.1.
   - So a job can leave the queue while it still prints: judge it by
     `%ProgramData%\ThinkJetGpib\bridge.log`, not the queue.
+- **Listen only printers** (1.2.0). The HP 5371A and Tektronix 2430A need the printer's Listen Always
+  switch on. `ListenOnly` in bridge.ini (a checkbox in Setup, `/LISTENONLY=1`) only changes what
+  follows a cancelled job: 160 NULs, to finish a cut-short graphics row, then `ESC E`, in place of a
+  Device Clear to the printer's address. Writes still go to an address, which must be one that no
+  instrument uses. Bench, 1.2.0-listenonly.1, 2026-12-31 (Tony): printing from Windows, a page after
+  a cancelled one, and an instrument printing with the PC still connected all work.
