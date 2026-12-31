@@ -152,7 +152,7 @@ try {
     #         opening the resource fails, which setup only warns about.
     Copy-Item "$env:windir\SysWOW64\version.dll" "$env:windir\SysWOW64\visa32.dll"
 
-    $code = Run-Setup "$silent /ADDRESS=7 /MERGETASKS=`"!testpage`"" 'setup-install.log'
+    $code = Run-Setup "$silent /ADDRESS=7 /LISTENONLY=1 /MERGETASKS=`"!testpage`"" 'setup-install.log'
     Check 'install: exit 0' ($code -eq 0) "exit $code"
     Check 'install: exe is signed' ((Get-AuthenticodeSignature "$app\ThinkJetGpib.exe").Status -eq 'Valid')
     Check 'install: Settings > Apps entry' (Test-Path $arp)
@@ -186,6 +186,7 @@ try {
     $svcPath = (Get-CimInstance Win32_Service -Filter "Name='ThinkJetGpib'").PathName
     Check 'install: service runs the installed exe' ($svcPath -like "*$app\ThinkJetGpib.exe*") $svcPath
     Check 'install: bridge.ini has address 7' ((Get-Content "$data\bridge.ini" -Raw) -match 'Resource=GPIB0::7::INSTR')
+    Check 'install: bridge.ini has listen only on' ((Get-Content "$data\bridge.ini" -Raw) -match 'ListenOnly=true')
     Check 'install: setup.log written' (Test-Path "$data\setup.log")
     Check 'install: warning about the resource in setup.log' ((Get-Content "$data\setup.log" -Raw) -match 'Warning: Could not open')
     Check 'install: no legacy ARP key' (-not (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\ThinkJetGpib'))
@@ -197,9 +198,10 @@ try {
     Check 'install: no private key left' (-not (Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -like '*ThinkJetGpib*'))
 
     # ---- 3. upgrade in place with a new address (the service holds the exe open)
-    $code = Run-Setup "$silent /ADDRESS=8 /MERGETASKS=`"!testpage`"" 'setup-upgrade.log'
+    $code = Run-Setup "$silent /ADDRESS=8 /LISTENONLY=0 /MERGETASKS=`"!testpage`"" 'setup-upgrade.log'
     Check 'upgrade: exit 0' ($code -eq 0) "exit $code"
     Check 'upgrade: bridge.ini has address 8' ((Get-Content "$data\bridge.ini" -Raw) -match 'Resource=GPIB0::8::INSTR')
+    Check 'upgrade: bridge.ini has listen only off' ((Get-Content "$data\bridge.ini" -Raw) -match 'ListenOnly=false')
     $svc = Get-Service ThinkJetGpib -ErrorAction SilentlyContinue
     Check 'upgrade: service running' ($svc -and $svc.Status -eq 'Running') "$($svc.Status)"
     Check 'upgrade: printer' ([bool](Get-Printer -Name 'HP 2225 ThinkJet' -ErrorAction SilentlyContinue))
@@ -245,6 +247,19 @@ try {
     Remove-Item "$results\paper-out.txt"
     $held = Wait-For { (Printed) -eq '[5]' } 20
     Check 'queue: a job sent while paper is out waits, then prints' ($early -eq '' -and $held) "before: '$early', after: '$(Printed)'"
+
+    # Listen only: the printer isn't addressed, so a cancel must send a reset as data, not a Device Clear.
+    Stop-Service ThinkJetGpib -Force
+    (Get-Content "$data\bridge.ini") -replace '^ListenOnly=.*', 'ListenOnly=true' | Set-Content "$data\bridge.ini"
+    Remove-Item $printedFile
+    Start-Service ThinkJetGpib
+    [RawPrint]::Send($queue, 'cancelled 2', ('x' * 200KB))
+    [RawPrint]::Send($queue, 'after 2', '[6]')
+    $started = Wait-For { (Printed).Length -ge 3KB } 30
+    Get-PrintJob -PrinterName $queue | Where-Object DocumentName -eq 'cancelled 2' | Remove-PrintJob
+    $next = Wait-For { (Printed).EndsWith('[6]') } 30
+    $text = Printed
+    Check 'queue: in listen only, a cancelled job is followed by a data reset and the next job' ($started -and $next -and $text -match '^x+\x00{160}\x1bE\[6\]$' -and $text.Length -lt 40KB) "$($text.Length) bytes"
 
     Remove-Item $printedFile
     [RawPrint]::Send($queue, 'long page', '[1' + ('.' * ($pageSeconds * 1024 - 3)) + ']')

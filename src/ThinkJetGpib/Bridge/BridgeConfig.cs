@@ -7,6 +7,9 @@ namespace ThinkJetGpib.Bridge;
 public sealed class BridgeConfig
 {
     public string Resource { get; set; } = "GPIB0::5::INSTR";
+    /// <summary>The printer's Listen Always switch is on: it takes all data on the bus and ignores its
+    /// address, so a Device Clear sent to that address can't be relied on.</summary>
+    public bool ListenOnly { get; set; }
     public int Port { get; set; } = 9100;
     public int TimeoutMs { get; set; } = 60000;
     public int ChunkBytes { get; set; } = 1024;
@@ -39,6 +42,7 @@ public sealed class BridgeConfig
             switch (key.ToLowerInvariant())
             {
                 case "resource": if (value.Length > 0) config.Resource = value; break;
+                case "listenonly": config.ListenOnly = ParseBool(value, key); break;
                 case "port": config.Port = ParseInt(value, 1, 65535, key); break;
                 case "timeoutms": config.TimeoutMs = ParseInt(value, 1000, 3_600_000, key); break;
                 case "chunkbytes": config.ChunkBytes = ParseInt(value, 16, 1 << 20, key); break;
@@ -60,6 +64,9 @@ public sealed class BridgeConfig
             "# ThinkJetGpib bridge settings. Restart the 'ThinkJet GPIB Print Bridge' service after editing.",
             "# VISA resource of the HP 2225 ThinkJet.",
             $"Resource={Resource}",
+            "# true if the printer's Listen Always (listen only) switch is on. Resource is still needed to reach",
+            "# the bus: use an address that no instrument has.",
+            $"ListenOnly={(ListenOnly ? "true" : "false")}",
             "# Loopback TCP port the Windows printer port sends jobs to (must match the printer port).",
             $"Port={Port}",
             "# VISA I/O timeout per chunk. The printer holds off the handshake while it prints, so keep this generous.",
@@ -80,6 +87,9 @@ public sealed class BridgeConfig
         return parts.Length >= 2 && parts[0].StartsWith("GPIB", StringComparison.OrdinalIgnoreCase)
                && int.TryParse(parts[1], out int a) ? a : null;
     }
+
+    private static bool ParseBool(string value, string key) =>
+        bool.TryParse(value, out bool b) ? b : throw new FormatException($"bridge.ini: {key}={value} is not true or false.");
 
     private static int ParseInt(string value, int min, int max, string key)
     {

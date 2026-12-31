@@ -85,6 +85,14 @@ public static class ThinkJet
     public static readonly byte[] EndGraphics = Ascii("\x1B*rB");
     public static readonly byte[] HighDensity = Ascii("\x1B*r1280S");
 
+    /// <summary>
+    /// Resets the printer with data alone, after a job stopped at any byte. The NULs complete a dot
+    /// row that was cut short (a full row is 160 bytes), which would otherwise swallow the command.
+    /// ESC E then prints what is buffered, restores the defaults and feeds the page out (Reference
+    /// Manual, "Resets").
+    /// </summary>
+    public static readonly byte[] ResetAfterPartialJob = [.. new byte[HighDensityDots / 8], Esc, (byte)'E'];
+
     /// <summary>ESC * b n W followed by the n bytes of one dot row; the paper then advances one row.</summary>
     public static byte[] DotRowHeader(int bytes) => Ascii($"\x1B*b{bytes}W");
 
